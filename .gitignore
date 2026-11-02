@@ -2,6 +2,7 @@
 *.vcd
 __pycache__/
 *.py[cod]
+.venv/
 
 test/sv/out/**
 !test/sv/out/.gitkeep

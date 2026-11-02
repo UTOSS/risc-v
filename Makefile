@@ -186,6 +186,7 @@ test_pyuvm:
 	cd $(PYUVM_DIR) && PYTHONPATH="$(CURDIR)/$(PYUVM_DIR)" python3 -m pytest --import-mode=importlib tests
 	$(MAKE) -C $(PYUVM_DIR) MODULE=test_alu
 	$(MAKE) -C $(PYUVM_DIR) MODULE=test_ecall UTOSS_RISCV_CONFIG=RV32IZicsr
+	$(MAKE) -C $(PYUVM_DIR) MODULE=test_csr UTOSS_RISCV_CONFIG=RV32IZicsr
 
 # ===========================
 # Create new testbench
