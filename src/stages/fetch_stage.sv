@@ -7,12 +7,16 @@
 module fetch_stage
   #( parameter addr_t BOOT_ADDR = addr_t'(0) )
   ( output if_to_id_t if_to_id
+  /* verilator lint_off UNUSEDSIGNAL */
   , input ex_to_if_t  ex_to_if
+  /* verilator lint_on UNUSEDSIGNAL */
 
   , input wire clk
   , input wire reset
   , input wire stall_f
+  /* verilator lint_off UNUSEDSIGNAL */
   , input wire flush_f
+  /* verilator lint_on UNUSEDSIGNAL */
 
   , output addr_t imem__address
   , input data_t imem__data
@@ -44,56 +48,103 @@ module fetch_stage
   // if->id.instr  :                   | < prev instr > | < cur instr > | < next instr >
   //                                   +----------------+
 
+  // begin state management
+
+  typedef enum logic [1:0]
+    { STATE__START
+    , STATE__SEND_TO_DECODE
+    , STATE__STALL
+    , STATE__SEND_STALLED_TO_DECODE
+    } state_t;
+
+  state_t cur_state, next_state;
+
+  always_ff @ (posedge clk)
+    if (reset) cur_state <= STATE__START;
+    else       cur_state <= next_state;
+
+  always_comb
+    case (cur_state)
+      STATE__START:                  next_state = STATE__SEND_TO_DECODE;
+      STATE__SEND_TO_DECODE:
+        if (stall_f)                 next_state = STATE__STALL;
+        else                         next_state = STATE__SEND_TO_DECODE;
+      STATE__STALL:
+        if (stall_f)                 next_state = STATE__STALL;
+        else                         next_state = STATE__SEND_STALLED_TO_DECODE;
+      STATE__SEND_STALLED_TO_DECODE: next_state = STATE__SEND_TO_DECODE;
+      default:                       next_state = STATE__START;
+    endcase
+
+  // end state management
+
 `ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
   assign mtvec_hw_request.write_enable = 1'b0;
   assign mtvec_hw_request.write_data = '0;
 `endif
 
-  addr_t pc_prev;
-  addr_t pc_cur;
-  addr_t pc_next;
+  // begin instruction pointer handling
 
-  always_comb
+  addr_t pc_cur;  // register
+  addr_t pc_prev; // register
+  addr_t pc_next; // comb
+
+  always_ff @ (posedge clk) {pc_prev, pc_cur} <= {pc_cur, pc_next};
+
+  function automatic addr_t resolve_next_pc();
+    addr_t _pc_next;
+
     case (ex_to_if.pc_src)
-      PC_SRC__INCREMENT:  pc_next = pc_cur + 32'h4;
-      PC_SRC__ALU_RESULT: pc_next = ex_to_if.pc_target;
+      PC_SRC__INCREMENT:  _pc_next = pc_cur + 32'h4;
+      PC_SRC__ALU_RESULT: _pc_next = ex_to_if.pc_target;
 `ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
-      PC_SRC__MTVEC:      pc_next = mtvec_hw_request.read_data;
+      PC_SRC__MTVEC:      _pc_next = mtvec_hw_request.read_data;
 `endif
-      default:            pc_next = 32'hx;
+      default:            _pc_next = pc_cur;
     endcase
 
-  always_ff @ (posedge clk)
-    if (!stall_f) pc_cur <= reset ? BOOT_ADDR : pc_next;
+    return _pc_next;
+  endfunction
 
-  always_ff @ (posedge clk)
-    if (!stall_f) pc_prev <= reset ? BOOT_ADDR : pc_cur;
-
-  // With synchronous instruction memory, one in-flight instruction can arrive after stall_f rises.
-  // Keep a one-entry skid copy so decode can consume it once the stall is released;
-  //
-  // NOTE: this takes up extra space, we could have just used the existing space in the IF->ID
-  // register, but that would require breaking the combinational protocol of the stage logic;
-  // revisit if space becomes a problem
-  instr_t stalled_instr;
-  logic stalled_instr_valid;
-
-  always_ff @ (posedge clk)
-    if (reset)
-      {stalled_instr, stalled_instr_valid} <= {instr_t'(0)  , 1'b0};
-    else if (flush_f)
-      {stalled_instr, stalled_instr_valid} <= {stalled_instr, 1'b0};
-    else if (stall_f && !stalled_instr_valid)
-      {stalled_instr, stalled_instr_valid} <= {imem__data   , 1'b1};
-    else if (!stall_f && stalled_instr_valid)
-      {stalled_instr, stalled_instr_valid} <= {stalled_instr, 1'b0};
+  always_comb
+    case (cur_state)
+      STATE__START:                  pc_next = BOOT_ADDR;
+      STATE__SEND_TO_DECODE:         pc_next = resolve_next_pc();
+      STATE__STALL:                  pc_next = pc_cur;
+      STATE__SEND_STALLED_TO_DECODE: pc_next = resolve_next_pc();
+      default:                       pc_next = BOOT_ADDR;
+    endcase
 
   assign imem__address = pc_cur;
 
-  assign if_to_id.instruction = stalled_instr_valid ? stalled_instr : imem__data;
+  // end instruction pointer handling
+
+  // begin instuction handling
+
+  instr_t instr;         // comb
+  instr_t stalled_instr; // register
+
+  always_comb
+    case (cur_state)
+      STATE__START:                  instr = '0;
+      STATE__SEND_TO_DECODE:         instr = imem__data;
+      STATE__STALL:                  instr = imem__data;
+      STATE__SEND_STALLED_TO_DECODE: instr = stalled_instr;
+      default:                       instr = '0;
+    endcase
+
+  always_ff @ (posedge clk)
+    if (reset) stalled_instr <= '0;
+    else
+      if (stall_f) stalled_instr <= imem__data;
+      else         stalled_instr <= stalled_instr;
+
+  // end instruction handling
+
+  // prepare data for decode stage
+
+  assign if_to_id.instruction = instr;
   assign if_to_id.pc_cur      = pc_prev;
   assign if_to_id.pc_plus_4   = pc_prev + 32'h4; // TODO: revisit
 
-  // TODO: probably can just get rid of those altogether
-  wire unused = &{ex_to_if.pc_old, ex_to_if.imm_ext};
 endmodule
