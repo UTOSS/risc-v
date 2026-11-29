@@ -24,7 +24,7 @@ fi
 
 CONFIGS="${METRICS_CONFIGS:-RV32I RV32IZbb_Zbkb RV32IZicsr}"
 TARGETS="${METRICS_TARGETS:-de1-soc ecp5 hardening benchmarks}"
-OUTPUT_FILE="${METRICS_DIFF_OUT:-out/metrics-diff.md}"
+OUTPUT_FILE="${METRICS_DIFF_OUT:-metrics-diff.md}"
 
 BASE_SHA="$(git rev-parse --short "$BASE_REF")"
 TMP_DIR="$(mktemp -d -t utoss-metrics-diff.XXXXXX)"
@@ -128,21 +128,35 @@ collect_benchmarks() {
   local repo="$1"
   local config="$2"
   local dest="$3"
+  local cm_dir=""
+  local em_dir=""
+
+  if [ -f "$repo/benchmarks/coremark/Makefile" ]; then
+    cm_dir="$repo/benchmarks/coremark"
+  elif [ -f "$repo/coremark/Makefile" ]; then
+    cm_dir="$repo/coremark"
+  fi
+
+  if [ -f "$repo/benchmarks/embench/Makefile" ]; then
+    em_dir="$repo/benchmarks/embench"
+  elif [ -f "$repo/embench/Makefile" ]; then
+    em_dir="$repo/embench"
+  fi
 
   mkdir -p "$dest"
-  if [ -f "$repo/coremark/Makefile" ]; then
-    make -C "$repo/coremark" run UTOSS_RISCV_CONFIG="$config"
-    if [ -f "$repo/coremark/out/$config/coremark_metrics.txt" ]; then
-      cp "$repo/coremark/out/$config/coremark_metrics.txt" "$dest/coremark_metrics.txt"
+  if [ -n "$cm_dir" ]; then
+    make -C "$cm_dir" run UTOSS_RISCV_CONFIG="$config"
+    if [ -f "$cm_dir/out/$config/coremark_metrics.txt" ]; then
+      cp "$cm_dir/out/$config/coremark_metrics.txt" "$dest/coremark_metrics.txt"
     fi
   fi
-  if [ -f "$repo/embench/Makefile" ]; then
-    make -C "$repo/embench" run UTOSS_RISCV_CONFIG="$config" -j"$(nproc)"
-    if [ -f "$repo/embench/out/$config/embench_metrics.txt" ]; then
-      cp "$repo/embench/out/$config/embench_metrics.txt" "$dest/embench_metrics.txt"
+  if [ -n "$em_dir" ]; then
+    make -C "$em_dir" run UTOSS_RISCV_CONFIG="$config" -j"$(nproc)"
+    if [ -f "$em_dir/out/$config/embench_metrics.txt" ]; then
+      cp "$em_dir/out/$config/embench_metrics.txt" "$dest/embench_metrics.txt"
     fi
-    if [ -f "$repo/embench/out/$config/results.json" ]; then
-      cp "$repo/embench/out/$config/results.json" "$dest/embench_results.json"
+    if [ -f "$em_dir/out/$config/results.json" ]; then
+      cp "$em_dir/out/$config/results.json" "$dest/embench_results.json"
     fi
   fi
 }
