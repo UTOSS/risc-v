@@ -1,29 +1,28 @@
 #!/usr/bin/env python3
 """
-Parse synthesis, hardening, and PnR metric reports, produce structured Markdown
-diff tables with collapsible full text reports, and aggregate per-config reports
-into a single Markdown summary (used identically by CI and local `make metrics-diff`).
+Parse synthesis, hardening, PnR, and benchmark metric reports, produce
+structured SVG diff tables with collapsible full text reports, and aggregate
+per-config reports into a single Markdown summary with sibling SVGs (used
+identically by CI and local `make metrics-diff`).
 """
 import argparse
 import csv
 import math
 import os
 import re
+import shutil
 import sys
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
+import svg_table
+from svg_table import DiffCell, TableData, TableRow
+
 
 # ---------------------------------------------------------------------------
-# Formatting helpers
+# Formatting & structured diff helpers
 # ---------------------------------------------------------------------------
-
-CIRCLE_BETTER = "\U0001f7e2"   # green circle
-CIRCLE_WORSE = "\U0001f534"    # red circle
-CIRCLE_NEUTRAL = "\u26aa"      # white circle
-CIRCLE_NEW = "\U0001f7e0"      # orange circle
-
 
 @dataclass
 class ColSpec:
@@ -55,21 +54,35 @@ def is_changed(old: float, new: float, decimals: int) -> bool:
     return abs(new - old) >= eps - 1e-12
 
 
-def direction_circle(old: float, new: float, direction: str) -> str:
-    if direction == "neutral":
-        return CIRCLE_NEUTRAL
+def compute_sentiment_and_trend(
+    old: float, new: float, direction: str
+) -> Tuple[str, str]:
+    """Return (sentiment, trend) for a numeric change.
+
+    trend: "up" if new > old, "down" if new < old, else "none".
+    sentiment: "good" | "bad" | "neutral" based on metric direction.
+    """
+    if new > old:
+        trend = "up"
+    elif new < old:
+        trend = "down"
+    else:
+        trend = "none"
+
+    if direction == "neutral" or trend == "none":
+        return "neutral", trend
     if direction == "lower":
-        return CIRCLE_BETTER if new < old else CIRCLE_WORSE
+        return ("good" if new < old else "bad"), trend
     if direction == "higher":
-        return CIRCLE_BETTER if new > old else CIRCLE_WORSE
+        return ("good" if new > old else "bad"), trend
     if direction == "abs_lower":
         if math.isclose(abs(new), abs(old), rel_tol=0.0, abs_tol=1e-12):
-            return CIRCLE_NEUTRAL
-        return CIRCLE_BETTER if abs(new) < abs(old) else CIRCLE_WORSE
-    return CIRCLE_NEUTRAL
+            return "neutral", trend
+        return ("good" if abs(new) < abs(old) else "bad"), trend
+    return "neutral", trend
 
 
-def format_diff_cell(
+def make_diff_cell(
     old: Optional[float],
     new: Optional[float],
     direction: str,
@@ -77,18 +90,19 @@ def format_diff_cell(
     *,
     is_added: bool = False,
     is_removed: bool = False,
-) -> str:
-    """Format a single changed table cell, or return '' if unchanged."""
+    note: str = "",
+) -> DiffCell:
+    """Build a structured DiffCell, or an empty DiffCell if unchanged."""
     if old is None and new is None:
-        return ""
+        return DiffCell(kind="empty")
     old_val = 0.0 if old is None else old
     new_val = 0.0 if new is None else new
 
     if not is_changed(old_val, new_val, decimals):
-        return ""
+        return DiffCell(kind="empty")
 
     delta = new_val - old_val
-    circle = direction_circle(old_val, new_val, direction)
+    sentiment, trend = compute_sentiment_and_trend(old_val, new_val, direction)
     old_s = format_num(old_val, decimals)
     new_s = format_num(new_val, decimals)
     delta_s = format_signed_num(delta, decimals)
@@ -99,21 +113,105 @@ def format_diff_cell(
         pct = (delta / abs(old_val)) * 100.0
         pct_s = f"{pct:+.2f}%"
 
-    return f"{circle} {old_s} \u2192 {new_s} ({delta_s} / {pct_s})"
+    return DiffCell(
+        kind="diff",
+        old_str=old_s,
+        new_str=new_s,
+        delta_str=delta_s,
+        pct_str=pct_s,
+        sentiment=sentiment,
+        trend=trend,
+        note=note,
+        is_removed=is_removed,
+    )
 
 
-def escape_md_cell(text: str) -> str:
-    return text.replace("|", "\\|")
+def make_text_cell(
+    text: str,
+    *,
+    is_code: bool = False,
+    is_bold: bool = False,
+    is_muted: bool = False,
+    is_added: bool = False,
+    is_removed: bool = False,
+) -> DiffCell:
+    return DiffCell(
+        kind="text",
+        text=text,
+        is_code=is_code,
+        is_bold=is_bold,
+        is_muted=is_muted,
+        badge="NEW" if is_added else "",
+        is_removed=is_removed,
+    )
 
 
-def render_table(headers: List[str], rows: List[List[str]]) -> str:
-    lines = [
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join("---" for _ in headers) + " |",
-    ]
-    for r in rows:
-        lines.append("| " + " | ".join(r) + " |")
-    return "\n".join(lines)
+def make_status_cell(
+    old_s: Optional[str],
+    new_s: Optional[str],
+    *,
+    is_removed: bool = False,
+) -> DiffCell:
+    if old_s == new_s or (old_s is None and new_s is None):
+        return DiffCell(kind="empty")
+    o = old_s or "n/a"
+    n = new_s or "n/a"
+    sentiment = "neutral"
+    trend = "none"
+    if o != "PASS" and n == "PASS":
+        sentiment, trend = "good", "up"
+    elif o == "PASS" and n != "PASS":
+        sentiment, trend = "bad", "down"
+    else:
+        mo = re.match(r"^(\d+)/(\d+)$", o)
+        mn = re.match(r"^(\d+)/(\d+)$", n)
+        if mo and mn:
+            if int(mn.group(1)) > int(mo.group(1)):
+                sentiment, trend = "good", "up"
+            elif int(mn.group(1)) < int(mo.group(1)):
+                sentiment, trend = "bad", "down"
+    return DiffCell(
+        kind="status",
+        old_str=o,
+        new_str=n,
+        sentiment=sentiment,
+        trend=trend,
+        is_removed=is_removed,
+    )
+
+
+def make_raw_status_cell(
+    old_s: str,
+    new_s: str,
+    *,
+    is_removed: bool = False,
+) -> DiffCell:
+    if old_s == new_s:
+        return DiffCell(kind="empty")
+    return DiffCell(
+        kind="status",
+        old_str=old_s,
+        new_str=new_s,
+        sentiment="neutral",
+        trend="none",
+        is_removed=is_removed,
+    )
+
+
+def render_tables_to_blocks(
+    tables: List[Tuple[str, TableData]],
+    svg_dir: Optional[str],
+) -> List[str]:
+    """Render structured tables to SVG files and return Markdown embed snippets."""
+    blocks: List[str] = []
+    for svg_name, table in tables:
+        svg_xml, width, height = svg_table.render_table_svg(table)
+        if svg_dir is not None:
+            write_file(os.path.join(svg_dir, svg_name), svg_xml)
+        blocks.append(
+            svg_table.render_svg_embed(svg_name, width, height, table.title or svg_name)
+        )
+    return blocks
 
 
 def render_full_report_details(title: str, raw_path: Optional[str]) -> str:
@@ -164,25 +262,19 @@ def render_section_output(
 # Generic multi-column table diff
 # ---------------------------------------------------------------------------
 
-def style_row(label: str, cells: List[str], *, is_added: bool, is_removed: bool) -> List[str]:
-    if is_added:
-        return [f"{CIRCLE_NEW} {label} *(new)*"] + cells
-    if is_removed:
-        return [f"~~{label}~~"] + [f"~~{c}~~" if c else "" for c in cells]
-    return [label] + cells
-
-
 def diff_table_rows(
     base_rows: "OrderedDict[str, Dict[str, float]]",
     pr_rows: "OrderedDict[str, Dict[str, float]]",
     col_specs: List[ColSpec],
     *,
     key_header: str,
-    label_fn=None,
+    title: str = "",
+    code_labels: bool = False,
+    total_keys: Tuple[str, ...] = (),
     row_direction_override=None,
     pin_last_keys: Tuple[str, ...] = (),
-) -> Optional[str]:
-    """Diff two OrderedDicts of {row_key: {col_key: float}} into a Markdown table."""
+) -> Optional[TableData]:
+    """Diff two OrderedDicts of {row_key: {col_key: float}} into a TableData."""
     all_keys: List[str] = []
     seen = set()
     for src in (pr_rows, base_rows):
@@ -194,44 +286,60 @@ def diff_table_rows(
         if k in pr_rows or k in base_rows:
             all_keys.append(k)
 
-    md_rows: List[List[str]] = []
+    total_set = set(total_keys) | set(pin_last_keys)
+    table_rows: List[TableRow] = []
+
     for k in all_keys:
         in_base = k in base_rows
         in_pr = k in pr_rows
+        is_added = not in_base and in_pr
+        is_removed = in_base and not in_pr
+        is_total = k in total_set
         b_vals = base_rows.get(k, {})
         p_vals = pr_rows.get(k, {})
 
-        cells: List[str] = []
+        cells: List[DiffCell] = []
         any_changed = False
         for spec in col_specs:
             direction = spec.direction
             if row_direction_override is not None:
                 direction = row_direction_override(k, spec)
-            cell = format_diff_cell(
+            cell = make_diff_cell(
                 b_vals.get(spec.key) if in_base else 0.0,
                 p_vals.get(spec.key) if in_pr else 0.0,
                 direction,
                 spec.decimals,
-                is_added=(not in_base and in_pr),
-                is_removed=(in_base and not in_pr),
+                is_added=is_added,
+                is_removed=is_removed,
             )
-            if cell:
+            if cell.kind != "empty":
                 any_changed = True
             cells.append(cell)
 
         if not any_changed:
             continue
 
-        label = label_fn(k) if label_fn else escape_md_cell(k)
-        md_rows.append(
-            style_row(label, cells, is_added=(not in_base and in_pr), is_removed=(in_base and not in_pr))
+        label_cell = make_text_cell(
+            k,
+            is_code=code_labels and not is_total,
+            is_bold=is_total,
+            is_added=is_added,
+            is_removed=is_removed,
+        )
+        table_rows.append(
+            TableRow(
+                cells=[label_cell] + cells,
+                is_added=is_added,
+                is_removed=is_removed,
+                is_total=is_total,
+            )
         )
 
-    if not md_rows:
+    if not table_rows:
         return None
 
     headers = [key_header] + [s.header for s in col_specs]
-    return render_table(headers, md_rows)
+    return TableData(headers=headers, rows=table_rows, title=title, text_col_indices=(0,))
 
 
 # ---------------------------------------------------------------------------
@@ -269,42 +377,63 @@ def parse_fit_summary(path: str) -> "OrderedDict[str, Tuple[float, int]]":
     return metrics
 
 
-def diff_fit_summary(base_path: Optional[str], pr_path: Optional[str]) -> str:
+def diff_fit_summary(
+    base_path: Optional[str],
+    pr_path: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "fitter_summary",
+) -> str:
     has_pr = bool(pr_path and os.path.isfile(pr_path))
     has_base = bool(base_path and os.path.isfile(base_path))
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_m = parse_fit_summary(base_path)
         pr_m = parse_fit_summary(pr_path)
         all_keys = list(OrderedDict.fromkeys(list(pr_m.keys()) + list(base_m.keys())))
-        rows: List[List[str]] = []
+        rows: List[TableRow] = []
         for k in all_keys:
             in_base = k in base_m
             in_pr = k in pr_m
+            is_added = not in_base and in_pr
+            is_removed = in_base and not in_pr
             b_val, b_dec = base_m.get(k, (None, 0))
             p_val, p_dec = pr_m.get(k, (None, 0))
             dec = max(b_dec, p_dec)
-            cell = format_diff_cell(
+            cell = make_diff_cell(
                 b_val,
                 p_val,
                 "lower",
                 dec,
-                is_added=(not in_base and in_pr),
-                is_removed=(in_base and not in_pr),
+                is_added=is_added,
+                is_removed=is_removed,
             )
-            if cell:
+            if cell.kind != "empty":
                 rows.append(
-                    style_row(
-                        escape_md_cell(k),
-                        [cell],
-                        is_added=(not in_base and in_pr),
-                        is_removed=(in_base and not in_pr),
+                    TableRow(
+                        cells=[
+                            make_text_cell(k, is_added=is_added, is_removed=is_removed),
+                            cell,
+                        ],
+                        is_added=is_added,
+                        is_removed=is_removed,
                     )
                 )
         if rows:
-            blocks.append(render_table(["Metric", "Diff"], rows))
+            tables.append(
+                (
+                    f"{svg_stem}.svg",
+                    TableData(
+                        headers=["Metric", "Diff"],
+                        rows=rows,
+                        title="Fitter Summary",
+                        text_col_indices=(0,),
+                    ),
+                )
+            )
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, "Fitter Summary", pr_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -379,7 +508,7 @@ def parse_fitter_utilization_csv(
         if col in QUARTUS_FITTER_COL_MAP:
             header, direction, dec = QUARTUS_FITTER_COL_MAP[col]
         else:
-            header, direction, dec = escape_md_cell(col), "lower", inferred_dec.get(col, 0)
+            header, direction, dec = col, "lower", inferred_dec.get(col, 0)
         col_specs.append(ColSpec(key=col, header=header, direction=direction, decimals=dec))
 
     return col_specs, rows
@@ -387,19 +516,21 @@ def parse_fitter_utilization_csv(
 
 def format_quartus_hierarchy(full_name: str) -> str:
     parts = [p for p in full_name.strip().split("|") if p]
-    clean = " / ".join(parts) if parts else full_name
-    return f"`{escape_md_cell(clean)}`"
+    return " / ".join(parts) if parts else full_name
 
 
 def diff_fitter_by_entity(
     base_csv: Optional[str],
     pr_csv: Optional[str],
     pr_pretty: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "fitter_by_entity",
 ) -> str:
     has_pr = bool(pr_csv and os.path.isfile(pr_csv))
     has_base = bool(base_csv and os.path.isfile(base_csv))
     raw_path = pr_pretty if (pr_pretty and os.path.isfile(pr_pretty)) else pr_csv
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_specs, base_rows = parse_fitter_utilization_csv(base_csv)
@@ -411,36 +542,39 @@ def diff_fitter_by_entity(
         col_specs = list(spec_map.values())
 
         all_keys = list(OrderedDict.fromkeys(list(pr_rows.keys()) + list(base_rows.keys())))
-        md_rows: List[List[str]] = []
+        rows: List[TableRow] = []
         for k in all_keys:
             in_base = k in base_rows
             in_pr = k in pr_rows
+            is_added = not in_base and in_pr
+            is_removed = in_base and not in_pr
             b_vals = base_rows.get(k, {})
             p_vals = pr_rows.get(k, {})
 
-            cells: List[str] = []
+            cells: List[DiffCell] = []
             any_changed = False
             for spec in col_specs:
                 b_pair = b_vals.get(spec.key, (0.0, None)) if in_base else (0.0, 0.0)
                 p_pair = p_vals.get(spec.key, (0.0, None)) if in_pr else (0.0, 0.0)
-                cell = format_diff_cell(
+                cell = make_diff_cell(
                     b_pair[0],
                     p_pair[0],
                     spec.direction,
                     spec.decimals,
-                    is_added=(not in_base and in_pr),
-                    is_removed=(in_base and not in_pr),
+                    is_added=is_added,
+                    is_removed=is_removed,
                 )
-                if not cell and b_pair[1] is not None and p_pair[1] is not None:
-                    loc_cell = format_diff_cell(
+                if cell.kind == "empty" and b_pair[1] is not None and p_pair[1] is not None:
+                    loc_cell = make_diff_cell(
                         b_pair[1],
                         p_pair[1],
                         spec.direction,
                         spec.decimals,
+                        note="local",
                     )
-                    if loc_cell:
-                        cell = f"local: {loc_cell}"
-                if cell:
+                    if loc_cell.kind != "empty":
+                        cell = loc_cell
+                if cell.kind != "empty":
                     any_changed = True
                 cells.append(cell)
 
@@ -448,14 +582,34 @@ def diff_fitter_by_entity(
                 continue
 
             label = format_quartus_hierarchy(k)
-            md_rows.append(
-                style_row(label, cells, is_added=(not in_base and in_pr), is_removed=(in_base and not in_pr))
+            rows.append(
+                TableRow(
+                    cells=[
+                        make_text_cell(
+                            label, is_code=True, is_added=is_added, is_removed=is_removed
+                        )
+                    ]
+                    + cells,
+                    is_added=is_added,
+                    is_removed=is_removed,
+                )
             )
 
-        if md_rows:
+        if rows:
             headers = ["Entity"] + [s.header for s in col_specs]
-            blocks.append(render_table(headers, md_rows))
+            tables.append(
+                (
+                    f"{svg_stem}.svg",
+                    TableData(
+                        headers=headers,
+                        rows=rows,
+                        title="Fitter Resource Utilization by Entity",
+                        text_col_indices=(0,),
+                    ),
+                )
+            )
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks,
         "Fitter Resource Utilization by Entity",
@@ -484,10 +638,16 @@ def parse_sta_summary(path: str) -> "OrderedDict[str, Dict[str, float]]":
     return rows
 
 
-def diff_sta_summary(base_path: Optional[str], pr_path: Optional[str]) -> str:
+def diff_sta_summary(
+    base_path: Optional[str],
+    pr_path: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "timing_summary",
+) -> str:
     has_pr = bool(pr_path and os.path.isfile(pr_path))
     has_base = bool(base_path and os.path.isfile(base_path))
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_rows = parse_sta_summary(base_path)
@@ -496,10 +656,17 @@ def diff_sta_summary(base_path: Optional[str], pr_path: Optional[str]) -> str:
             ColSpec("Slack", "Slack (ns)", "higher", 3),
             ColSpec("TNS", "TNS (ns)", "higher", 3),
         ]
-        tbl = diff_table_rows(base_rows, pr_rows, specs, key_header="Model / Analysis")
+        tbl = diff_table_rows(
+            base_rows,
+            pr_rows,
+            specs,
+            key_header="Model / Analysis",
+            title="Timing Analysis Summary",
+        )
         if tbl:
-            blocks.append(tbl)
+            tables.append((f"{svg_stem}.svg", tbl))
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, "Timing Analysis Summary", pr_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -539,11 +706,13 @@ def diff_utilization_csv(
     *,
     title: str,
     key_header: str,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "utilization",
 ) -> str:
     has_pr = bool(pr_csv and os.path.isfile(pr_csv))
     has_base = bool(base_csv and os.path.isfile(base_csv))
     raw_path = pr_pretty if (pr_pretty and os.path.isfile(pr_pretty)) else pr_csv
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_rows = parse_utilization_csv(base_csv)
@@ -553,11 +722,13 @@ def diff_utilization_csv(
             pr_rows,
             UTILIZATION_COL_SPECS,
             key_header=key_header,
-            label_fn=lambda k: f"`{escape_md_cell(k)}`",
+            title=title,
+            code_labels=True,
         )
         if tbl:
-            blocks.append(tbl)
+            tables.append((f"{svg_stem}.svg", tbl))
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, title, raw_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -612,10 +783,12 @@ def diff_gate_breakdown(
     pr_path: Optional[str],
     *,
     title: str,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "gate_breakdown",
 ) -> str:
     has_pr = bool(pr_path and os.path.isfile(pr_path))
     has_base = bool(base_path and os.path.isfile(base_path))
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_gates, base_ins = parse_gate_breakdown(base_path)
@@ -627,11 +800,6 @@ def diff_gate_breakdown(
             ColSpec("Pct", "% Area", "neutral", 2),
         ]
 
-        def gate_label(k: str) -> str:
-            if k.startswith("TOTAL"):
-                return f"**{escape_md_cell(k)}**"
-            return f"`{escape_md_cell(k)}`"
-
         pin_totals = tuple(
             k for k in ("TOTAL", "TOTAL (logic)") if k in base_gates or k in pr_gates
         )
@@ -640,11 +808,12 @@ def diff_gate_breakdown(
             pr_gates,
             gate_specs,
             key_header="Cell Type",
-            label_fn=gate_label,
+            title=title,
+            code_labels=True,
             pin_last_keys=pin_totals,
         )
         if gate_tbl:
-            blocks.append(gate_tbl)
+            tables.append((f"{svg_stem}.svg", gate_tbl))
 
         if base_ins or pr_ins:
             ins_specs = [
@@ -662,11 +831,13 @@ def diff_gate_breakdown(
                 pr_ins,
                 ins_specs,
                 key_header="Inserted by OpenROAD",
+                title=f"{title} (Inserted by OpenROAD)",
                 row_direction_override=ins_dir,
             )
             if ins_tbl:
-                blocks.append(ins_tbl)
+                tables.append((f"{svg_stem}_inserted.svg", ins_tbl))
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, title, pr_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -717,7 +888,6 @@ def parse_pnr_timing(path: str) -> "OrderedDict[Tuple[str, str], TimingMetric]":
             if not s or set(s) <= {"=", "-"}:
                 continue
             if s.startswith("-- "):
-                # e.g. "-- Power (typical corner, 10% input activity) ------"
                 sec = s[3:].rstrip("-").strip()
                 sec = re.sub(r"\s*\(.*\)$", "", sec).strip()
                 category = sec or "General"
@@ -738,63 +908,84 @@ def parse_pnr_timing(path: str) -> "OrderedDict[Tuple[str, str], TimingMetric]":
     return metrics
 
 
-def diff_pnr_timing(base_path: Optional[str], pr_path: Optional[str]) -> str:
+def diff_pnr_timing(
+    base_path: Optional[str],
+    pr_path: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "pnr_timing",
+) -> str:
     has_pr = bool(pr_path and os.path.isfile(pr_path))
     has_base = bool(base_path and os.path.isfile(base_path))
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_m = parse_pnr_timing(base_path)
         pr_m = parse_pnr_timing(pr_path)
         all_keys = list(OrderedDict.fromkeys(list(pr_m.keys()) + list(base_m.keys())))
-        rows: List[List[str]] = []
+        rows: List[TableRow] = []
         for k in all_keys:
             cat, name = k
             in_base = k in base_m
             in_pr = k in pr_m
+            is_added = not in_base and in_pr
+            is_removed = in_base and not in_pr
             bm = base_m.get(k)
             pm = pr_m.get(k)
-            unit = (pm.unit if pm and pm.unit else (bm.unit if bm else ""))
-            label = f"{escape_md_cell(name)} ({escape_md_cell(unit)})" if unit else escape_md_cell(name)
+            unit = pm.unit if (pm and pm.unit) else (bm.unit if bm else "")
+            label = f"{name} ({unit})" if unit else name
             direction = PNR_TIMING_DIRECTIONS.get(name, "lower")
 
-            diff_cell = ""
+            diff_cell = DiffCell(kind="empty")
             if (bm is not None and bm.value is not None) or (pm is not None and pm.value is not None):
                 b_val = bm.value if bm is not None else None
                 p_val = pm.value if pm is not None else None
                 if b_val is None or p_val is None:
                     b_raw = bm.raw if bm else "n/a"
                     p_raw = pm.raw if pm else "n/a"
-                    if b_raw != p_raw:
-                        diff_cell = f"{CIRCLE_NEUTRAL} {b_raw} \u2192 {p_raw}"
+                    diff_cell = make_raw_status_cell(b_raw, p_raw, is_removed=is_removed)
                 else:
                     dec = max(bm.decimals if bm else 0, pm.decimals if pm else 0)
-                    diff_cell = format_diff_cell(
+                    diff_cell = make_diff_cell(
                         b_val,
                         p_val,
                         direction,
                         dec,
-                        is_added=(not in_base and in_pr),
-                        is_removed=(in_base and not in_pr),
+                        is_added=is_added,
+                        is_removed=is_removed,
                     )
             else:
                 b_raw = bm.raw if bm else "n/a"
                 p_raw = pm.raw if pm else "n/a"
-                if b_raw != p_raw:
-                    diff_cell = f"{CIRCLE_NEUTRAL} {b_raw} \u2192 {p_raw}"
+                diff_cell = make_raw_status_cell(b_raw, p_raw, is_removed=is_removed)
 
-            if diff_cell:
-                cat_cell = escape_md_cell(cat)
-                if not in_base and in_pr:
-                    rows.append([cat_cell, f"{CIRCLE_NEW} {label} *(new)*", diff_cell])
-                elif in_base and not in_pr:
-                    rows.append([f"~~{cat_cell}~~", f"~~{label}~~", f"~~{diff_cell}~~"])
-                else:
-                    rows.append([cat_cell, label, diff_cell])
+            if diff_cell.kind != "empty":
+                rows.append(
+                    TableRow(
+                        cells=[
+                            make_text_cell(cat, is_muted=True, is_removed=is_removed),
+                            make_text_cell(label, is_added=is_added, is_removed=is_removed),
+                            diff_cell,
+                        ],
+                        is_added=is_added,
+                        is_removed=is_removed,
+                    )
+                )
 
         if rows:
-            blocks.append(render_table(["Category", "Metric", "Diff"], rows))
+            tables.append(
+                (
+                    f"{svg_stem}.svg",
+                    TableData(
+                        headers=["Category", "Metric", "Diff"],
+                        rows=rows,
+                        title="Post-PnR Timing Summary",
+                        text_col_indices=(0, 1),
+                    ),
+                )
+            )
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, "Post-PnR Timing Summary", pr_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -836,43 +1027,64 @@ def parse_coremark_metrics(path: str) -> "OrderedDict[str, Tuple[float, int]]":
     return metrics
 
 
-def diff_coremark_metrics(base_path: Optional[str], pr_path: Optional[str]) -> str:
+def diff_coremark_metrics(
+    base_path: Optional[str],
+    pr_path: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "coremark",
+) -> str:
     has_pr = bool(pr_path and os.path.isfile(pr_path))
     has_base = bool(base_path and os.path.isfile(base_path))
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_m = parse_coremark_metrics(base_path)
         pr_m = parse_coremark_metrics(pr_path)
         all_keys = list(OrderedDict.fromkeys(list(pr_m.keys()) + list(base_m.keys())))
-        rows: List[List[str]] = []
+        rows: List[TableRow] = []
         for k in all_keys:
             in_base = k in base_m
             in_pr = k in pr_m
+            is_added = not in_base and in_pr
+            is_removed = in_base and not in_pr
             b_val, b_dec = base_m.get(k, (None, 0))
             p_val, p_dec = pr_m.get(k, (None, 0))
             dec = max(b_dec, p_dec)
             direction = COREMARK_DIRECTIONS.get(k, "lower")
-            cell = format_diff_cell(
+            cell = make_diff_cell(
                 b_val,
                 p_val,
                 direction,
                 dec,
-                is_added=(not in_base and in_pr),
-                is_removed=(in_base and not in_pr),
+                is_added=is_added,
+                is_removed=is_removed,
             )
-            if cell:
+            if cell.kind != "empty":
                 rows.append(
-                    style_row(
-                        escape_md_cell(k),
-                        [cell],
-                        is_added=(not in_base and in_pr),
-                        is_removed=(in_base and not in_pr),
+                    TableRow(
+                        cells=[
+                            make_text_cell(k, is_added=is_added, is_removed=is_removed),
+                            cell,
+                        ],
+                        is_added=is_added,
+                        is_removed=is_removed,
                     )
                 )
         if rows:
-            blocks.append(render_table(["Metric", "Diff"], rows))
+            tables.append(
+                (
+                    f"{svg_stem}.svg",
+                    TableData(
+                        headers=["Metric", "Diff"],
+                        rows=rows,
+                        title="CoreMark Metrics",
+                        text_col_indices=(0,),
+                    ),
+                )
+            )
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, "CoreMark Metrics", pr_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -941,31 +1153,16 @@ def parse_embench_metrics(
     return statuses, rows
 
 
-def format_embench_status_diff(old_s: Optional[str], new_s: Optional[str]) -> str:
-    if old_s == new_s or (old_s is None and new_s is None):
-        return ""
-    o = old_s or "n/a"
-    n = new_s or "n/a"
-    circle = CIRCLE_NEUTRAL
-    if o != "PASS" and n == "PASS":
-        circle = CIRCLE_BETTER
-    elif o == "PASS" and n != "PASS":
-        circle = CIRCLE_WORSE
-    else:
-        mo = re.match(r"^(\d+)/(\d+)$", o)
-        mn = re.match(r"^(\d+)/(\d+)$", n)
-        if mo and mn:
-            if int(mn.group(1)) > int(mo.group(1)):
-                circle = CIRCLE_BETTER
-            elif int(mn.group(1)) < int(mo.group(1)):
-                circle = CIRCLE_WORSE
-    return f"{circle} {escape_md_cell(o)} \u2192 {escape_md_cell(n)}"
-
-
-def diff_embench_metrics(base_path: Optional[str], pr_path: Optional[str]) -> str:
+def diff_embench_metrics(
+    base_path: Optional[str],
+    pr_path: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "embench",
+) -> str:
     has_pr = bool(pr_path and os.path.isfile(pr_path))
     has_base = bool(base_path and os.path.isfile(base_path))
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_status, base_rows = parse_embench_metrics(base_path)
@@ -982,51 +1179,72 @@ def diff_embench_metrics(base_path: Optional[str], pr_path: Optional[str]) -> st
             if k in pr_rows or k in base_rows:
                 all_keys.append(k)
 
-        md_rows: List[List[str]] = []
+        rows: List[TableRow] = []
         for k in all_keys:
             in_base = k in base_rows
             in_pr = k in pr_rows
+            is_added = not in_base and in_pr
+            is_removed = in_base and not in_pr
+            is_total = k in pin_last
             b_vals = base_rows.get(k, {})
             p_vals = pr_rows.get(k, {})
 
-            status_cell = format_embench_status_diff(
+            status_cell = make_status_cell(
                 base_status.get(k) if in_base else None,
                 pr_status.get(k) if in_pr else None,
+                is_removed=is_removed,
             )
-            cells = [status_cell]
-            any_changed = bool(status_cell)
+            cells: List[DiffCell] = [status_cell]
+            any_changed = status_cell.kind != "empty"
             for spec in EMBENCH_COL_SPECS:
                 b_v = b_vals.get(spec.key) if in_base else (0.0 if spec.key in p_vals else None)
                 p_v = p_vals.get(spec.key) if in_pr else (0.0 if spec.key in b_vals else None)
-                cell = format_diff_cell(
+                cell = make_diff_cell(
                     b_v,
                     p_v,
                     spec.direction,
                     spec.decimals,
-                    is_added=(not in_base and in_pr),
-                    is_removed=(in_base and not in_pr),
+                    is_added=is_added,
+                    is_removed=is_removed,
                 )
-                if cell:
+                if cell.kind != "empty":
                     any_changed = True
                 cells.append(cell)
 
             if not any_changed:
                 continue
 
-            label = f"**{escape_md_cell(k)}**" if k in pin_last else f"`{escape_md_cell(k)}`"
-            md_rows.append(
-                style_row(
-                    label,
-                    cells,
-                    is_added=(not in_base and in_pr),
-                    is_removed=(in_base and not in_pr),
+            label_cell = make_text_cell(
+                k,
+                is_code=not is_total,
+                is_bold=is_total,
+                is_added=is_added,
+                is_removed=is_removed,
+            )
+            rows.append(
+                TableRow(
+                    cells=[label_cell] + cells,
+                    is_added=is_added,
+                    is_removed=is_removed,
+                    is_total=is_total,
                 )
             )
 
-        if md_rows:
+        if rows:
             headers = ["Benchmark", "Status"] + [s.header for s in EMBENCH_COL_SPECS]
-            blocks.append(render_table(headers, md_rows))
+            tables.append(
+                (
+                    f"{svg_stem}.svg",
+                    TableData(
+                        headers=headers,
+                        rows=rows,
+                        title="Embench-IoT Metrics",
+                        text_col_indices=(0,),
+                    ),
+                )
+            )
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, "Embench-IoT Metrics", pr_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -1073,43 +1291,65 @@ def parse_ecp5_pnr_summary(path: str) -> "OrderedDict[Tuple[str, str], Tuple[flo
     return metrics
 
 
-def diff_ecp5_pnr_summary(base_path: Optional[str], pr_path: Optional[str]) -> str:
+def diff_ecp5_pnr_summary(
+    base_path: Optional[str],
+    pr_path: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "pnr_summary",
+) -> str:
     has_pr = bool(pr_path and os.path.isfile(pr_path))
     has_base = bool(base_path and os.path.isfile(base_path))
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_m = parse_ecp5_pnr_summary(base_path)
         pr_m = parse_ecp5_pnr_summary(pr_path)
         all_keys = list(OrderedDict.fromkeys(list(pr_m.keys()) + list(base_m.keys())))
-        rows: List[List[str]] = []
+        rows: List[TableRow] = []
         for k in all_keys:
             cat, name = k
             in_base = k in base_m
             in_pr = k in pr_m
+            is_added = not in_base and in_pr
+            is_removed = in_base and not in_pr
             b_val, b_dec = base_m.get(k, (None, 0))
             p_val, p_dec = pr_m.get(k, (None, 0))
             dec = max(b_dec, p_dec)
-            cell = format_diff_cell(
+            cell = make_diff_cell(
                 b_val,
                 p_val,
                 "lower",
                 dec,
-                is_added=(not in_base and in_pr),
-                is_removed=(in_base and not in_pr),
+                is_added=is_added,
+                is_removed=is_removed,
             )
-            if cell:
-                cat_s = escape_md_cell(cat)
-                name_s = escape_md_cell(name)
-                if not in_base and in_pr:
-                    rows.append([cat_s, f"{CIRCLE_NEW} {name_s} *(new)*", cell])
-                elif in_base and not in_pr:
-                    rows.append([f"~~{cat_s}~~", f"~~{name_s}~~", f"~~{cell}~~"])
-                else:
-                    rows.append([cat_s, name_s, cell])
+            if cell.kind != "empty":
+                rows.append(
+                    TableRow(
+                        cells=[
+                            make_text_cell(cat, is_muted=True, is_removed=is_removed),
+                            make_text_cell(name, is_added=is_added, is_removed=is_removed),
+                            cell,
+                        ],
+                        is_added=is_added,
+                        is_removed=is_removed,
+                    )
+                )
         if rows:
-            blocks.append(render_table(["Category", "Metric", "Diff"], rows))
+            tables.append(
+                (
+                    f"{svg_stem}.svg",
+                    TableData(
+                        headers=["Category", "Metric", "Diff"],
+                        rows=rows,
+                        title="ECP5 PnR Summary",
+                        text_col_indices=(0, 1),
+                    ),
+                )
+            )
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, "ECP5 PnR Summary", pr_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -1136,11 +1376,14 @@ def diff_ecp5_by_entity(
     base_csv: Optional[str],
     pr_csv: Optional[str],
     pr_pretty: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "pnr_by_entity",
 ) -> str:
     has_pr = bool(pr_csv and os.path.isfile(pr_csv))
     has_base = bool(base_csv and os.path.isfile(base_csv))
     raw_path = pr_pretty if (pr_pretty and os.path.isfile(pr_pretty)) else pr_csv
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_rows = parse_ecp5_utilization_csv(base_csv)
@@ -1150,11 +1393,13 @@ def diff_ecp5_by_entity(
             pr_rows,
             ECP5_UTIL_COL_SPECS,
             key_header="Hierarchy / Instance",
-            label_fn=lambda k: f"`{escape_md_cell(k)}`",
+            title="ECP5 Utilization by Entity",
+            code_labels=True,
         )
         if tbl:
-            blocks.append(tbl)
+            tables.append((f"{svg_stem}.svg", tbl))
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks,
         "ECP5 Utilization by Entity",
@@ -1206,51 +1451,81 @@ def parse_ecp5_timing(path: str) -> "OrderedDict[Tuple[str, str], TimingMetric]"
     return metrics
 
 
-def diff_ecp5_timing(base_path: Optional[str], pr_path: Optional[str]) -> str:
+def diff_ecp5_timing(
+    base_path: Optional[str],
+    pr_path: Optional[str],
+    *,
+    svg_dir: Optional[str] = None,
+    svg_stem: str = "timing_summary",
+) -> str:
     has_pr = bool(pr_path and os.path.isfile(pr_path))
     has_base = bool(base_path and os.path.isfile(base_path))
-    blocks: List[str] = []
+    tables: List[Tuple[str, TableData]] = []
 
     if has_pr and has_base:
         base_m = parse_ecp5_timing(base_path)
         pr_m = parse_ecp5_timing(pr_path)
         all_keys = list(OrderedDict.fromkeys(list(pr_m.keys()) + list(base_m.keys())))
-        rows: List[List[str]] = []
+        rows: List[TableRow] = []
         for k in all_keys:
             cat, name = k
             in_base = k in base_m
             in_pr = k in pr_m
+            is_added = not in_base and in_pr
+            is_removed = in_base and not in_pr
             bm = base_m.get(k)
             pm = pr_m.get(k)
-            unit = (pm.unit if pm and pm.unit else (bm.unit if bm else ""))
-            label = f"{escape_md_cell(name)} ({escape_md_cell(unit)})" if unit else escape_md_cell(name)
+            unit = pm.unit if (pm and pm.unit) else (bm.unit if bm else "")
+            label = f"{name} ({unit})" if unit else name
             direction = ECP5_TIMING_DIRECTIONS.get(name, "lower")
 
-            diff_cell = ""
+            diff_cell = DiffCell(kind="empty")
             if (bm is not None and bm.value is not None) and (pm is not None and pm.value is not None):
                 dec = max(bm.decimals, pm.decimals)
-                diff_cell = format_diff_cell(bm.value, pm.value, direction, dec)
+                diff_cell = make_diff_cell(
+                    bm.value,
+                    pm.value,
+                    direction,
+                    dec,
+                    is_added=is_added,
+                    is_removed=is_removed,
+                )
             else:
                 b_raw = bm.raw if bm else "n/a"
                 p_raw = pm.raw if pm else "n/a"
                 if b_raw != p_raw:
                     if name == "Timing status":
-                        diff_cell = format_embench_status_diff(b_raw, p_raw)
+                        diff_cell = make_status_cell(b_raw, p_raw, is_removed=is_removed)
                     else:
-                        diff_cell = f"{CIRCLE_NEUTRAL} {escape_md_cell(b_raw)} \u2192 {escape_md_cell(p_raw)}"
+                        diff_cell = make_raw_status_cell(b_raw, p_raw, is_removed=is_removed)
 
-            if diff_cell:
-                cat_s = escape_md_cell(cat)
-                if not in_base and in_pr:
-                    rows.append([cat_s, f"{CIRCLE_NEW} {label} *(new)*", diff_cell])
-                elif in_base and not in_pr:
-                    rows.append([f"~~{cat_s}~~", f"~~{label}~~", f"~~{diff_cell}~~"])
-                else:
-                    rows.append([cat_s, label, diff_cell])
+            if diff_cell.kind != "empty":
+                rows.append(
+                    TableRow(
+                        cells=[
+                            make_text_cell(cat, is_muted=True, is_removed=is_removed),
+                            make_text_cell(label, is_added=is_added, is_removed=is_removed),
+                            diff_cell,
+                        ],
+                        is_added=is_added,
+                        is_removed=is_removed,
+                    )
+                )
 
         if rows:
-            blocks.append(render_table(["Category", "Metric", "Diff"], rows))
+            tables.append(
+                (
+                    f"{svg_stem}.svg",
+                    TableData(
+                        headers=["Category", "Metric", "Diff"],
+                        rows=rows,
+                        title="ECP5 Timing Summary",
+                        text_col_indices=(0, 1),
+                    ),
+                )
+            )
 
+    blocks = render_tables_to_blocks(tables, svg_dir)
     return render_section_output(
         blocks, "ECP5 Timing Summary", pr_path, has_baseline=has_base, has_pr=has_pr
     )
@@ -1272,6 +1547,8 @@ def cmd_de1_soc(args: argparse.Namespace) -> None:
     fit_md = diff_fit_summary(
         os.path.join(args.base_dir, "output_files/utoss-risc-v.fit.summary") if args.base_dir else None,
         os.path.join(args.pr_dir, "output_files/utoss-risc-v.fit.summary"),
+        svg_dir=args.out_dir,
+        svg_stem="fitter_summary",
     )
     write_file(os.path.join(args.out_dir, "fitter_summary.md"), fit_md)
 
@@ -1279,12 +1556,16 @@ def cmd_de1_soc(args: argparse.Namespace) -> None:
         os.path.join(args.base_dir, "metrics/fitter_utilization.csv") if args.base_dir else None,
         os.path.join(args.pr_dir, "metrics/fitter_utilization.csv"),
         os.path.join(args.pr_dir, "metrics/fitter_utilization.pretty.txt"),
+        svg_dir=args.out_dir,
+        svg_stem="fitter_by_entity",
     )
     write_file(os.path.join(args.out_dir, "fitter_by_entity.md"), entity_md)
 
     sta_md = diff_sta_summary(
         os.path.join(args.base_dir, "output_files/utoss-risc-v.sta.summary") if args.base_dir else None,
         os.path.join(args.pr_dir, "output_files/utoss-risc-v.sta.summary"),
+        svg_dir=args.out_dir,
+        svg_stem="timing_summary",
     )
     write_file(os.path.join(args.out_dir, "timing_summary.md"), sta_md)
 
@@ -1295,6 +1576,8 @@ def cmd_ecp5(args: argparse.Namespace) -> None:
     summary_md = diff_ecp5_pnr_summary(
         os.path.join(args.base_dir, "pnr_summary.txt") if args.base_dir else None,
         os.path.join(args.pr_dir, "pnr_summary.txt"),
+        svg_dir=args.out_dir,
+        svg_stem="pnr_summary",
     )
     write_file(os.path.join(args.out_dir, "pnr_summary.md"), summary_md)
 
@@ -1302,12 +1585,16 @@ def cmd_ecp5(args: argparse.Namespace) -> None:
         os.path.join(args.base_dir, "pnr_utilization.csv") if args.base_dir else None,
         os.path.join(args.pr_dir, "pnr_utilization.csv"),
         os.path.join(args.pr_dir, "pnr_utilization.pretty.txt"),
+        svg_dir=args.out_dir,
+        svg_stem="pnr_by_entity",
     )
     write_file(os.path.join(args.out_dir, "pnr_by_entity.md"), entity_md)
 
     timing_md = diff_ecp5_timing(
         os.path.join(args.base_dir, "timing_summary.txt") if args.base_dir else None,
         os.path.join(args.pr_dir, "timing_summary.txt"),
+        svg_dir=args.out_dir,
+        svg_stem="timing_summary",
     )
     write_file(os.path.join(args.out_dir, "timing_summary.md"), timing_md)
 
@@ -1321,6 +1608,8 @@ def cmd_hardening(args: argparse.Namespace) -> None:
         os.path.join(args.pr_dir, "metrics/synthesis_utilization.pretty.txt"),
         title="Hardening Utilization by Entity",
         key_header="Hierarchy / Module",
+        svg_dir=args.out_dir,
+        svg_stem="hardening_utilization",
     )
     write_file(os.path.join(args.out_dir, "hardening_utilization.md"), synth_util_md)
 
@@ -1328,6 +1617,8 @@ def cmd_hardening(args: argparse.Namespace) -> None:
         os.path.join(args.base_dir, "metrics/gate_breakdown.txt") if args.base_dir else None,
         os.path.join(args.pr_dir, "metrics/gate_breakdown.txt"),
         title="Hardening Gate Breakdown",
+        svg_dir=args.out_dir,
+        svg_stem="hardening_gate_breakdown",
     )
     write_file(os.path.join(args.out_dir, "hardening_gate_breakdown.md"), synth_gates_md)
 
@@ -1337,6 +1628,8 @@ def cmd_hardening(args: argparse.Namespace) -> None:
         os.path.join(args.pr_dir, "metrics/pnr_utilization.pretty.txt"),
         title="Post-PnR Utilization by Hierarchy",
         key_header="Hierarchy / Instance",
+        svg_dir=args.out_dir,
+        svg_stem="pnr_utilization",
     )
     write_file(os.path.join(args.out_dir, "pnr_utilization.md"), pnr_util_md)
 
@@ -1344,12 +1637,16 @@ def cmd_hardening(args: argparse.Namespace) -> None:
         os.path.join(args.base_dir, "metrics/pnr_gate_breakdown.txt") if args.base_dir else None,
         os.path.join(args.pr_dir, "metrics/pnr_gate_breakdown.txt"),
         title="Post-PnR Gate Breakdown",
+        svg_dir=args.out_dir,
+        svg_stem="pnr_gate_breakdown",
     )
     write_file(os.path.join(args.out_dir, "pnr_gate_breakdown.md"), pnr_gates_md)
 
     pnr_timing_md = diff_pnr_timing(
         os.path.join(args.base_dir, "metrics/pnr_timing.txt") if args.base_dir else None,
         os.path.join(args.pr_dir, "metrics/pnr_timing.txt"),
+        svg_dir=args.out_dir,
+        svg_stem="pnr_timing",
     )
     write_file(os.path.join(args.out_dir, "pnr_timing.md"), pnr_timing_md)
 
@@ -1360,25 +1657,87 @@ def cmd_benchmarks(args: argparse.Namespace) -> None:
     coremark_md = diff_coremark_metrics(
         os.path.join(args.base_dir, "coremark_metrics.txt") if args.base_dir else None,
         os.path.join(args.pr_dir, "coremark_metrics.txt"),
+        svg_dir=args.out_dir,
+        svg_stem="coremark",
     )
     write_file(os.path.join(args.out_dir, "coremark.md"), coremark_md)
 
     embench_md = diff_embench_metrics(
         os.path.join(args.base_dir, "embench_metrics.txt") if args.base_dir else None,
         os.path.join(args.pr_dir, "embench_metrics.txt"),
+        svg_dir=args.out_dir,
+        svg_stem="embench",
     )
     write_file(os.path.join(args.out_dir, "embench.md"), embench_md)
 
 
-def read_md_or_missing(path: str) -> str:
-    if not os.path.isfile(path):
+_SVG_IMG_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+\.svg)(")')
+
+
+def default_svg_dir_for_output(output_path: str) -> str:
+    abs_out = os.path.abspath(output_path)
+    out_dir = os.path.dirname(abs_out)
+    stem, _ = os.path.splitext(os.path.basename(abs_out))
+    return os.path.join(out_dir, f"{stem}-svgs")
+
+
+def read_and_relocate_md(
+    md_path: str,
+    src_dir: str,
+    svg_root_dir: str,
+    svg_subdir: str,
+    svg_link_prefix: str,
+) -> str:
+    """Read a per-report .md, copy referenced sibling SVGs, and rewrite img src paths."""
+    if not os.path.isfile(md_path):
         return "*missing*"
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return f.read().strip()
+    with open(md_path, "r", encoding="utf-8", errors="replace") as f:
+        text = f.read().strip()
+
+    # Only rewrite SVG image links outside raw collapsible full-report blocks.
+    marker = "<!-- FULL_REPORT_START -->"
+    if marker in text:
+        head, tail = text.split(marker, 1)
+        tail = marker + tail
+    else:
+        head, tail = text, ""
+
+    def _rewrite(match: re.Match) -> str:
+        prefix, fname, suffix = match.group(1), match.group(2), match.group(3)
+        base_fname = os.path.basename(fname)
+        src_svg = os.path.join(src_dir, fname)
+        if os.path.isfile(src_svg):
+            dst_dir = os.path.join(svg_root_dir, svg_subdir)
+            os.makedirs(dst_dir, exist_ok=True)
+            shutil.copy2(src_svg, os.path.join(dst_dir, base_fname))
+        new_rel = "/".join(p for p in (svg_link_prefix, svg_subdir, base_fname) if p)
+        return f"{prefix}{new_rel}{suffix}"
+
+    head = _SVG_IMG_SRC_RE.sub(_rewrite, head)
+    return head + tail
 
 
 def cmd_aggregate(args: argparse.Namespace) -> None:
     artifacts_dir = args.artifacts_dir
+    output_abs = os.path.abspath(args.output)
+    svg_dir = os.path.abspath(args.svg_dir) if args.svg_dir else default_svg_dir_for_output(output_abs)
+
+    # Start from a clean sibling SVG directory so stale tables never linger.
+    if os.path.isdir(svg_dir):
+        shutil.rmtree(svg_dir)
+    os.makedirs(svg_dir, exist_ok=True)
+
+    if args.image_base_url:
+        svg_link_prefix = args.image_base_url.rstrip("/")
+    else:
+        rel_svg = os.path.relpath(svg_dir, os.path.dirname(output_abs))
+        svg_link_prefix = rel_svg.replace(os.sep, "/")
+
+    # Emit compact legend SVG
+    legend_xml, legend_w, legend_h = svg_table.render_legend_svg()
+    write_file(os.path.join(svg_dir, "legend.svg"), legend_xml)
+    legend_src = "/".join(p for p in (svg_link_prefix, "legend.svg") if p)
+
     configs = set()
     if os.path.isdir(artifacts_dir):
         for entry in os.listdir(artifacts_dir):
@@ -1396,11 +1755,7 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
     lines: List[str] = [
         "## \U0001f4ca Synthesis, Hardening & Benchmark Report Summary Diff",
         "",
-        (
-            f"Legend: {CIRCLE_BETTER} improved \u00b7 {CIRCLE_WORSE} regressed \u00b7 "
-            f"{CIRCLE_NEUTRAL} neutral \u00b7 {CIRCLE_NEW} new row \u00b7 ~~removed row~~ \u2014 "
-            "cells show `old \u2192 new (\u0394 / %\u0394)`; unchanged cells and rows are omitted."
-        ),
+        svg_table.render_svg_embed(legend_src, legend_w, legend_h, "Metrics diff legend"),
         "",
     ]
 
@@ -1426,7 +1781,15 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
                 ):
                     lines.append(f"##### {heading}")
                     lines.append("")
-                    lines.append(read_md_or_missing(os.path.join(de1_dir, fname)))
+                    lines.append(
+                        read_and_relocate_md(
+                            os.path.join(de1_dir, fname),
+                            de1_dir,
+                            svg_dir,
+                            f"{config}/de1-soc",
+                            svg_link_prefix,
+                        )
+                    )
                     lines.append("")
 
             ecp5_dir = os.path.join(artifacts_dir, f"ecp5-synthesis-metrics-diff-{config}")
@@ -1440,7 +1803,15 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
                 ):
                     lines.append(f"##### {heading}")
                     lines.append("")
-                    lines.append(read_md_or_missing(os.path.join(ecp5_dir, fname)))
+                    lines.append(
+                        read_and_relocate_md(
+                            os.path.join(ecp5_dir, fname),
+                            ecp5_dir,
+                            svg_dir,
+                            f"{config}/ecp5",
+                            svg_link_prefix,
+                        )
+                    )
                     lines.append("")
 
             harden_dir = os.path.join(artifacts_dir, f"hardening-metrics-diff-{config}")
@@ -1453,7 +1824,15 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
                 ):
                     lines.append(f"##### {heading}")
                     lines.append("")
-                    lines.append(read_md_or_missing(os.path.join(harden_dir, fname)))
+                    lines.append(
+                        read_and_relocate_md(
+                            os.path.join(harden_dir, fname),
+                            harden_dir,
+                            svg_dir,
+                            f"{config}/hardening",
+                            svg_link_prefix,
+                        )
+                    )
                     lines.append("")
 
                 lines.append("#### Nangate45 Place & Route (OpenROAD)")
@@ -1465,7 +1844,15 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
                 ):
                     lines.append(f"##### {heading}")
                     lines.append("")
-                    lines.append(read_md_or_missing(os.path.join(harden_dir, fname)))
+                    lines.append(
+                        read_and_relocate_md(
+                            os.path.join(harden_dir, fname),
+                            harden_dir,
+                            svg_dir,
+                            f"{config}/hardening",
+                            svg_link_prefix,
+                        )
+                    )
                     lines.append("")
 
             bench_dir = os.path.join(artifacts_dir, f"benchmarks-metrics-diff-{config}")
@@ -1478,7 +1865,15 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
                 ):
                     lines.append(f"##### {heading}")
                     lines.append("")
-                    lines.append(read_md_or_missing(os.path.join(bench_dir, fname)))
+                    lines.append(
+                        read_and_relocate_md(
+                            os.path.join(bench_dir, fname),
+                            bench_dir,
+                            svg_dir,
+                            f"{config}/benchmarks",
+                            svg_link_prefix,
+                        )
+                    )
                     lines.append("")
 
     lines.append("---")
@@ -1491,36 +1886,38 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Generate structured Markdown metrics diff reports.")
+    p = argparse.ArgumentParser(description="Generate structured SVG+Markdown metrics diff reports.")
     sub = p.add_subparsers(dest="command", required=True)
 
     p_de1 = sub.add_parser("de1-soc", help="Diff DE1-SoC Quartus reports.")
     p_de1.add_argument("--base-dir", default="", help="Base branch Quartus reports directory.")
     p_de1.add_argument("--pr-dir", required=True, help="PR/current Quartus reports directory.")
-    p_de1.add_argument("--out-dir", required=True, help="Output directory for per-report .md files.")
+    p_de1.add_argument("--out-dir", required=True, help="Output directory for per-report .md and .svg files.")
     p_de1.set_defaults(func=cmd_de1_soc)
 
     p_ecp5 = sub.add_parser("ecp5", help="Diff ECP5 Trellis/nextpnr reports.")
     p_ecp5.add_argument("--base-dir", default="", help="Base branch ECP5 reports directory.")
     p_ecp5.add_argument("--pr-dir", required=True, help="PR/current ECP5 reports directory.")
-    p_ecp5.add_argument("--out-dir", required=True, help="Output directory for per-report .md files.")
+    p_ecp5.add_argument("--out-dir", required=True, help="Output directory for per-report .md and .svg files.")
     p_ecp5.set_defaults(func=cmd_ecp5)
 
     p_h = sub.add_parser("hardening", help="Diff Nangate45 hardening & PnR reports.")
     p_h.add_argument("--base-dir", default="", help="Base branch hardening reports directory.")
     p_h.add_argument("--pr-dir", required=True, help="PR/current hardening reports directory.")
-    p_h.add_argument("--out-dir", required=True, help="Output directory for per-report .md files.")
+    p_h.add_argument("--out-dir", required=True, help="Output directory for per-report .md and .svg files.")
     p_h.set_defaults(func=cmd_hardening)
 
     p_b = sub.add_parser("benchmarks", help="Diff CoreMark & Embench-IoT benchmark reports.")
     p_b.add_argument("--base-dir", default="", help="Base branch benchmark reports directory.")
     p_b.add_argument("--pr-dir", required=True, help="PR/current benchmark reports directory.")
-    p_b.add_argument("--out-dir", required=True, help="Output directory for per-report .md files.")
+    p_b.add_argument("--out-dir", required=True, help="Output directory for per-report .md and .svg files.")
     p_b.set_defaults(func=cmd_benchmarks)
 
     p_agg = sub.add_parser("aggregate", help="Aggregate per-config diff directories into one report.")
     p_agg.add_argument("--artifacts-dir", default="metrics-diff", help="Directory containing per-config diff dirs.")
     p_agg.add_argument("--output", default="comparison.md", help="Combined Markdown output path.")
+    p_agg.add_argument("--svg-dir", default="", help="Sibling directory for aggregated SVG assets (default: <output-stem>-svgs).")
+    p_agg.add_argument("--image-base-url", default="", help="Optional URL prefix for SVG image links (default: relative path).")
     p_agg.add_argument("--base-label", default="main branch", help="Label for baseline in footer.")
     p_agg.add_argument("--head-label", default="this PR", help="Label for compared version in footer.")
     p_agg.set_defaults(func=cmd_aggregate)
