@@ -245,4 +245,5 @@ make --no-print-directory metrics-diff-aggregate \
   BASE_LABEL="$BASE_REF ($BASE_SHA)" \
   HEAD_LABEL="local working tree"
 
-echo "==> Metrics diff report written to $OUTPUT_FILE"
+SVG_OUT_DIR="${OUTPUT_FILE%.*}-svgs"
+echo "==> Metrics diff report written to $OUTPUT_FILE (SVGs in $SVG_OUT_DIR)"
