@@ -817,6 +817,82 @@ Compilation Hierarchy Node,ALMs needed [=A-B+C],Full Hierarchy Name
         self.assertIn('src="https://example.com/assets/legend.svg"', txt)
         self.assertIn('src="https://example.com/assets/RV32I/de1-soc/fitter_summary.svg"', txt)
 
+    def test_publish_assets_sh_orphan_branch_publish_update_and_cleanup(self):
+        script_path = os.path.abspath(
+            os.path.join(
+                os.path.dirname(__file__),
+                "../../.github/scripts/metrics-diff/publish_assets.sh",
+            )
+        )
+        remote_bare = os.path.join(self.tmp, "remote.git")
+        local_clone = os.path.join(self.tmp, "local-repo")
+        subprocess.run(["git", "init", "--bare", "--quiet", remote_bare], check=True)
+        subprocess.run(["git", "clone", "--quiet", remote_bare, local_clone], check=True)
+
+        # Prepare SVG directories for PR 347 (v1 & v2) and PR 348
+        pr347_v1 = os.path.join(self.tmp, "pr347_v1")
+        pr347_v2 = os.path.join(self.tmp, "pr347_v2")
+        pr348 = os.path.join(self.tmp, "pr348")
+        self._write("pr347_v1/legend.svg", "<svg>legend-v1</svg>")
+        self._write("pr347_v1/RV32I/de1-soc/old.svg", "<svg>old</svg>")
+        self._write("pr347_v2/legend.svg", "<svg>legend-v2</svg>")
+        self._write("pr348/legend.svg", "<svg>pr348</svg>")
+
+        gh_out = os.path.join(self.tmp, "github_output.txt")
+        env = dict(os.environ, GITHUB_OUTPUT=gh_out)
+
+        def run_pub(*args):
+            return subprocess.run(
+                ["bash", script_path, *args],
+                cwd=local_clone,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+
+        # 1. Initial publish creates orphan branch metrics-diff-assets
+        r1 = run_pub("publish", "347", pr347_v1)
+        sha1 = r1.stdout.strip().splitlines()[-1]
+        self.assertEqual(len(sha1), 40)
+        with open(gh_out, "r", encoding="utf-8") as f:
+            self.assertIn(f"sha={sha1}", f.read())
+
+        # 2. Idempotent re-publish with identical SVGs reuses same SHA
+        r1_dup = run_pub("publish", "347", pr347_v1)
+        self.assertEqual(r1_dup.stdout.strip().splitlines()[-1], sha1)
+
+        # 3. Publishing PR 348 preserves PR 347 files
+        r2 = run_pub("publish", "348", pr348)
+        sha2 = r2.stdout.strip().splitlines()[-1]
+        self.assertNotEqual(sha2, sha1)
+
+        # 4. Updating PR 347 replaces stale files under pr-347/ without touching pr-348/
+        r3 = run_pub("publish", "347", pr347_v2)
+        sha3 = r3.stdout.strip().splitlines()[-1]
+        ls_tree = subprocess.run(
+            ["git", "--git-dir", remote_bare, "ls-tree", "-r", "--name-only", sha3],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+        self.assertIn("pr-347/legend.svg", ls_tree)
+        self.assertNotIn("pr-347/RV32I/de1-soc/old.svg", ls_tree)
+        self.assertIn("pr-348/legend.svg", ls_tree)
+
+        # 5. Cleanup PR 347 removes pr-347/ while leaving pr-348/ intact
+        run_pub("cleanup", "347")
+        ls_after = subprocess.run(
+            ["git", "--git-dir", remote_bare, "ls-tree", "-r", "--name-only", "metrics-diff-assets"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+        self.assertEqual(ls_after, ["pr-348/legend.svg"])
+
+        # 6. Cleanup of non-existent PR succeeds cleanly
+        run_pub("cleanup", "999")
+
     def test_post_comment_js_strips_full_reports_and_links_artifact(self):
         if shutil.which("node") is None:
             self.skipTest("node not installed")

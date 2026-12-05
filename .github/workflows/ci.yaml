@@ -855,11 +855,14 @@ jobs:
       (needs.de1-soc-synthesis-metrics-diff.result == 'success' || needs.ecp5-synthesis-metrics-diff.result == 'success' || needs.hardening-metrics-diff.result == 'success' || needs.benchmarks-metrics-diff.result == 'success')
     runs-on: ubuntu-latest
     permissions:
+      contents: write
       pull-requests: write
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download per-config DE1-SoC metrics diff artifacts
         uses: actions/download-artifact@v4
@@ -889,14 +892,11 @@ jobs:
           pattern: benchmarks-metrics-diff-*
           path: metrics-diff
 
-      - name: Build combined comparison report
+      - name: Build combined comparison report (offline artifact)
         run: >
           make metrics-diff-aggregate
           ARTIFACTS_DIR=metrics-diff
           OUTPUT_FILE=comparison.md
-
-      - name: Publish comparison to job summary
-        run: cat comparison.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload combined metrics diff report
         id: upload-report
@@ -908,6 +908,25 @@ jobs:
             comparison-svgs/**
           retention-days: 7
 
+      - name: Publish SVG assets to orphan branch
+        id: publish-assets
+        run: >
+          bash .github/scripts/metrics-diff/publish_assets.sh
+          publish
+          "${{ github.event.pull_request.number }}"
+          comparison-svgs
+
+      - name: Build combined comparison report (PR comment & job summary)
+        run: >
+          make metrics-diff-aggregate
+          ARTIFACTS_DIR=metrics-diff
+          OUTPUT_FILE=comparison-pr.md
+          SVG_DIR=comparison-pr-svgs
+          IMAGE_BASE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${{ steps.publish-assets.outputs.sha }}/pr-${{ github.event.pull_request.number }}"
+
+      - name: Publish comparison to job summary
+        run: cat comparison-pr.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Post comment on PR
         uses: actions/github-script@v7
         with:
@@ -916,6 +935,6 @@ jobs:
             await script({
               github,
               context,
-              comparisonFile: 'comparison.md',
+              comparisonFile: 'comparison-pr.md',
               artifactUrl: '${{ steps.upload-report.outputs.artifact-url }}',
             });

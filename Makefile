@@ -286,13 +286,15 @@ METRICS_CONFIGS     ?= RV32I RV32IZbb_Zbkb RV32IZicsr
 METRICS_TARGETS     ?= de1-soc ecp5 hardening benchmarks
 METRICS_DIFF_OUT    ?= metrics-diff.md
 
-BASE_DIR      ?= base-reports
-PR_DIR        ?= pr-reports
-DIFF_OUT_DIR  ?= metric-diff
-ARTIFACTS_DIR ?= metrics-diff
-OUTPUT_FILE   ?= comparison.md
-BASE_LABEL    ?= main branch
-HEAD_LABEL    ?= this PR
+BASE_DIR       ?= base-reports
+PR_DIR         ?= pr-reports
+DIFF_OUT_DIR   ?= metric-diff
+ARTIFACTS_DIR  ?= metrics-diff
+OUTPUT_FILE    ?= comparison.md
+SVG_DIR        ?=
+IMAGE_BASE_URL ?=
+BASE_LABEL     ?= main branch
+HEAD_LABEL     ?= this PR
 
 metrics-diff-de1-soc:
 	python3 $(METRICS_DIFF_SCRIPT) de1-soc \
@@ -322,6 +324,8 @@ metrics-diff-aggregate:
 	python3 $(METRICS_DIFF_SCRIPT) aggregate \
 		--artifacts-dir "$(ARTIFACTS_DIR)" \
 		--output "$(OUTPUT_FILE)" \
+		--svg-dir "$(SVG_DIR)" \
+		--image-base-url "$(IMAGE_BASE_URL)" \
 		--base-label "$(BASE_LABEL)" \
 		--head-label "$(HEAD_LABEL)"
 
