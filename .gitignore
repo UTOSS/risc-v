@@ -1,5 +1,7 @@
 *.vvp
 *.vcd
+__pycache__/
+*.py[cod]
 
 test/sv/out/**
 !test/sv/out/.gitkeep
@@ -73,6 +75,8 @@ benchmarks/embench/build/**
 benchmarks/embench/out/**
 !benchmarks/embench/out/.gitkeep
 benchmarks/embench/upstream/
+
+metrics-diff.md
 
 
 
