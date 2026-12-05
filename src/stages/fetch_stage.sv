@@ -14,9 +14,7 @@ module fetch_stage
   , input wire clk
   , input wire reset
   , input wire stall_f
-  /* verilator lint_off UNUSEDSIGNAL */
   , input wire flush_f
-  /* verilator lint_on UNUSEDSIGNAL */
 
   , output addr_t imem__address
   , input data_t imem__data
@@ -54,7 +52,6 @@ module fetch_stage
     { STATE__START
     , STATE__SEND_TO_DECODE
     , STATE__STALL
-    , STATE__SEND_STALLED_TO_DECODE
     } state_t;
 
   state_t cur_state, next_state;
@@ -67,12 +64,16 @@ module fetch_stage
     case (cur_state)
       STATE__START:                  next_state = STATE__SEND_TO_DECODE;
       STATE__SEND_TO_DECODE:
-        if (stall_f)                 next_state = STATE__STALL;
+        // we only stall if there is no need to flush; exmaple when stall and flush both occur: an
+        // instruction in MEM tells the instruction in decode to stall, but in execute there is a
+        // branch that needs to be taken, then fetch which is also expected to stall due to decode
+        // being in stall actually needs to drop the instruction is fetching and start fetching the
+        // correct one
+        if (stall_f && !flush_f)     next_state = STATE__STALL;
         else                         next_state = STATE__SEND_TO_DECODE;
       STATE__STALL:
-        if (stall_f)                 next_state = STATE__STALL;
-        else                         next_state = STATE__SEND_STALLED_TO_DECODE;
-      STATE__SEND_STALLED_TO_DECODE: next_state = STATE__SEND_TO_DECODE;
+        if (stall_f && !flush_f)     next_state = STATE__STALL;
+        else                         next_state = STATE__SEND_TO_DECODE;
       default:                       next_state = STATE__START;
     endcase
 
@@ -89,30 +90,20 @@ module fetch_stage
   addr_t pc_prev; // register
   addr_t pc_next; // comb
 
-  always_ff @ (posedge clk) {pc_prev, pc_cur} <= {pc_cur, pc_next};
-
-  function automatic addr_t resolve_next_pc();
-    addr_t _pc_next;
-
-    case (ex_to_if.pc_src)
-      PC_SRC__INCREMENT:  _pc_next = pc_cur + 32'h4;
-      PC_SRC__ALU_RESULT: _pc_next = ex_to_if.pc_target;
-`ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
-      PC_SRC__MTVEC:      _pc_next = mtvec_hw_request.read_data;
-`endif
-      default:            _pc_next = pc_cur;
-    endcase
-
-    return _pc_next;
-  endfunction
+  always_ff @ (posedge clk)
+    if (reset)
+      {pc_prev, pc_cur} <= {BOOT_ADDR, BOOT_ADDR};
+    else if (next_state != STATE__STALL)
+      {pc_prev, pc_cur} <= {pc_cur, pc_next};
 
   always_comb
-    case (cur_state)
-      STATE__START:                  pc_next = BOOT_ADDR;
-      STATE__SEND_TO_DECODE:         pc_next = resolve_next_pc();
-      STATE__STALL:                  pc_next = pc_cur;
-      STATE__SEND_STALLED_TO_DECODE: pc_next = resolve_next_pc();
-      default:                       pc_next = BOOT_ADDR;
+    case (ex_to_if.pc_src)
+      PC_SRC__INCREMENT:  pc_next = pc_cur + 32'h4;
+      PC_SRC__ALU_RESULT: pc_next = ex_to_if.pc_target;
+`ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
+      PC_SRC__MTVEC:      pc_next = mtvec_hw_request.read_data;
+`endif
+      default:            pc_next = pc_cur + 32'h4;
     endcase
 
   assign imem__address = pc_cur;
@@ -126,18 +117,19 @@ module fetch_stage
 
   always_comb
     case (cur_state)
-      STATE__START:                  instr = '0;
-      STATE__SEND_TO_DECODE:         instr = imem__data;
-      STATE__STALL:                  instr = imem__data;
-      STATE__SEND_STALLED_TO_DECODE: instr = stalled_instr;
-      default:                       instr = '0;
+      STATE__START:          instr = '0;
+      STATE__SEND_TO_DECODE: instr = imem__data;
+      STATE__STALL:          instr = stalled_instr;
+      default:               instr = '0;
     endcase
 
   always_ff @ (posedge clk)
-    if (reset) stalled_instr <= '0;
-    else
-      if (stall_f) stalled_instr <= imem__data;
-      else         stalled_instr <= stalled_instr;
+    if (reset)
+      stalled_instr <= '0;
+    else if (flush_f)
+      stalled_instr <= '0;
+    else if (cur_state == STATE__SEND_TO_DECODE && next_state == STATE__STALL)
+      stalled_instr <= imem__data;
 
   // end instruction handling
 
