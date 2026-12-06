@@ -35,6 +35,10 @@ module core_uvm_top;
   assign core_bus.mtvec_read_data = core_dut.core.mtvec_hw_request.read_data;
   assign core_bus.pc_next = core_dut.core.u_fetch_stage.pc_next;
 
+  // Hazard-unit stall controls
+  assign core_bus.stall_f = core_dut.core.u_hazard_unit.stall_f;
+  assign core_bus.stall_d = core_dut.core.u_hazard_unit.stall_d;
+
   assign core_bus.sentinel = core_dut.u_memory.M['h300 / 4];
 
   // Direct writes into memory and the register file, requested by drivers

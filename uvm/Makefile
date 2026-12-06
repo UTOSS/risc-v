@@ -17,7 +17,7 @@ CORE_TB_SRCS := common/core_uvm_if.sv common/core_uvm_pkg.sv ecall/ecall_uvm_pkg
 	csr/ral/csr_ral_pkg.sv csr/csr_uvm_pkg.sv tb/core_uvm_top.sv
 CORE_TB_DEPS := $(CORE_TB_SRCS) $(wildcard common/*.svh ecall/*.svh csr/*.svh)
 CSR_TESTS := csr_smoke_test csr_hw_reset_test csr_bit_bash_test csr_directed_test \
-	csr_ecall_side_effect_test csr_read_use_test
+	csr_ecall_side_effect_test csr_read_use_test csr_back_to_back_test
 # Tests that expose known, still-open RTL bugs. Not part of `run` (CI) until
 # the bug is fixed; then move the test to CSR_TESTS.
 KNOWN_BUG_TESTS :=

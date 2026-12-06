@@ -49,6 +49,10 @@ interface core_uvm_if(input logic clk);
   logic [31:0] mtvec_read_data;
   logic [31:0] pc_next;
 
+  // Hazard-unit stall controls for the fetch and decode stages
+  logic stall_f;
+  logic stall_d;
+
   // Memory word at 0x300, used to detect stores on a squashed (wrong) path
   logic [31:0] sentinel;
 endinterface

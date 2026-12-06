@@ -17,6 +17,7 @@ package core_uvm_pkg;
   `include "register_write_monitor.svh"
   `include "memory_write_monitor.svh"
   `include "trap_monitor.svh"
+  `include "stall_monitor.svh"
   `include "core_program_scoreboard.svh"
   `include "core_program_env.svh"
 endpackage

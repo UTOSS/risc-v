@@ -20,3 +20,9 @@ typedef struct packed {
   logic [31:0] mtvec;
   logic [31:0] pc_next;
 } trap_event_t;
+
+// One cycle in which the hazard unit stalled fetch or decode.
+typedef struct packed {
+  logic stall_f;
+  logic stall_d;
+} stall_event_t;

@@ -6,7 +6,7 @@ class core_program_item extends uvm_sequence_item;
   bit [1023:0] word_valid;
   bit [31:0] seed_regs[0:31];
   bit [31:0] seed_valid;
-  register_write_t expected_writes[0:7];
+  register_write_t expected_writes[0:31];
   trap_event_t expected_traps[0:0];
   int unsigned expected_write_count;
   int unsigned expected_trap_count;
@@ -14,6 +14,7 @@ class core_program_item extends uvm_sequence_item;
   bit [31:0] completion_data;      // ... is written with this value
   int unsigned timeout_cycles;
   int unsigned drain_cycles;       // cycles to keep observing after completion
+  int unsigned min_stall_cycles;   // > 0: the program must cause pipeline stalls
   bit completed;
   int unsigned elapsed_cycles;
   bit [31:0] handler;
@@ -30,6 +31,7 @@ class core_program_item extends uvm_sequence_item;
     completion_data = 1;
     timeout_cycles = 160;
     drain_cycles = 12;
+    min_stall_cycles = 0;
     completed = 0;
     elapsed_cycles = 0;
     word_valid = '0;

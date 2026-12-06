@@ -8,6 +8,7 @@ class core_program_env extends uvm_env;
   register_write_monitor writes;
   memory_write_monitor stores;
   trap_monitor traps;
+  stall_monitor stalls;
   core_program_scoreboard scoreboard;
 
   function new(string name, uvm_component parent);
@@ -21,6 +22,7 @@ class core_program_env extends uvm_env;
     writes = register_write_monitor::type_id::create("writes", this);
     stores = memory_write_monitor::type_id::create("stores", this);
     traps = trap_monitor::type_id::create("traps", this);
+    stalls = stall_monitor::type_id::create("stalls", this);
     scoreboard = core_program_scoreboard::type_id::create("scoreboard", this);
   endfunction
 
@@ -30,5 +32,6 @@ class core_program_env extends uvm_env;
     writes.ap.connect(scoreboard.writes_fifo.analysis_export);
     stores.ap.connect(scoreboard.stores_fifo.analysis_export);
     traps.ap.connect(scoreboard.traps_fifo.analysis_export);
+    stalls.ap.connect(scoreboard.stalls_fifo.analysis_export);
   endfunction
 endclass
