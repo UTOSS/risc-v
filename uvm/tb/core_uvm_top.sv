@@ -8,6 +8,7 @@ module core_uvm_top;
   import uvm_pkg::*;
   import core_uvm_pkg::*;
   import ecall_uvm_pkg::*;   // registers the ECALL tests with the factory
+  import csr_uvm_pkg::*;     // registers the CSR tests with the factory
 
   logic clk = 1'b0;
   always #5ns clk = ~clk;
@@ -36,18 +37,23 @@ module core_uvm_top;
 
   assign core_bus.sentinel = core_dut.u_memory.M['h300 / 4];
 
-  // Direct writes into memory and the register file, requested by the driver
+  // Direct writes into memory and the register file, requested by drivers
   always @(negedge clk) begin
     if (core_bus.mem_load)
       for (int i = 0; i < 1024; i++) core_dut.u_memory.M[i] = core_bus.mem_words[i];
     if (core_bus.rf_load)
       for (int i = 1; i < 32; i++) core_dut.core.u_decode_stage.RegFile.RFMem[i] = core_bus.rf_seed[i];
+    if (core_bus.poke_en)
+      core_dut.u_memory.M[core_bus.poke_index] = core_bus.poke_data;
   end
+  assign core_bus.peek_data = core_dut.u_memory.M[core_bus.peek_index];
 
   initial begin
     core_bus.reset = 1'b1;
     core_bus.mem_load = 1'b0;
     core_bus.rf_load = 1'b0;
+    core_bus.poke_en = 1'b0;
+    core_bus.peek_index = '0;
     uvm_config_db#(virtual core_uvm_if)::set(null, "*", "core_vif", core_bus);
     run_test();
   end

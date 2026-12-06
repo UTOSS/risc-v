@@ -13,8 +13,10 @@ BUILD_DIR := build
 ALU_BIN := $(BUILD_DIR)/alu/Valu_uvm_top
 CORE_BIN := $(BUILD_DIR)/core/Vcore_uvm_top
 # Full-core bench sources, in compile order: interface, shared package, bench packages, top.
-CORE_TB_SRCS := common/core_uvm_if.sv common/core_uvm_pkg.sv ecall/ecall_uvm_pkg.sv tb/core_uvm_top.sv
-CORE_TB_DEPS := $(CORE_TB_SRCS) $(wildcard common/*.svh ecall/*.svh)
+CORE_TB_SRCS := common/core_uvm_if.sv common/core_uvm_pkg.sv ecall/ecall_uvm_pkg.sv \
+	csr/csr_uvm_pkg.sv tb/core_uvm_top.sv
+CORE_TB_DEPS := $(CORE_TB_SRCS) $(wildcard common/*.svh ecall/*.svh csr/*.svh)
+CSR_TESTS := csr_smoke_test
 ROOT_MAKE := $(MAKE) -s --no-print-directory -C $(REPO_ROOT)
 CORE_SRCS := $(addprefix $(REPO_ROOT)/,$(shell $(ROOT_MAKE) print_srcs ENV=simulation UTOSS_RISCV_CONFIG=$(UTOSS_RISCV_CONFIG)))
 CORE_SRCS := $(filter-out $(REPO_ROOT)/envs/simulation/top_tb.sv,$(CORE_SRCS))
@@ -34,7 +36,7 @@ COMMON_FLAGS := --binary --timing -j $(JOBS) -sv -Wno-fatal \
 	+define+UVM_NO_DPI +incdir+$(UVM_HOME) +incdir+$(REPO_ROOT) \
 	-Wno-WIDTHTRUNC -Wno-WIDTHEXPAND -Wno-TIMESCALEMOD -I$(REPO_ROOT)
 
-.PHONY: all setup run run-alu run-ecall run-test clean
+.PHONY: all setup run run-alu run-ecall run-csr run-test clean
 all: $(ALU_BIN) $(CORE_BIN)
 
 # Download and install UVM per user when no install is found. Runs once.
@@ -52,11 +54,11 @@ $(ALU_BIN): Makefile alu/alu_uvm.sv $(REPO_ROOT)/src/modules/ALU_ALUdecoder/ALU.
 $(CORE_BIN): Makefile $(CORE_TB_DEPS) $(CORE_SRCS) $(UVM_HOME)/uvm_pkg.sv
 	mkdir -p $(BUILD_DIR)/core
 	$(VERILATOR) $(COMMON_FLAGS) +define+UTOSS_RISCV__ZICSR_ENABLED \
-		+incdir+common +incdir+ecall \
+		+incdir+common +incdir+ecall +incdir+csr \
 		--top-module core_uvm_top --Mdir $(BUILD_DIR)/core \
 		-o Vcore_uvm_top $(UVM_HOME)/uvm_pkg.sv $(CORE_SRCS) $(CORE_TB_SRCS)
 
-run: run-alu run-ecall
+run: run-alu run-ecall run-csr
 
 run-alu: $(ALU_BIN)
 	./$(ALU_BIN) +UVM_TESTNAME=alu_smoke_test
@@ -66,6 +68,9 @@ run-ecall: $(CORE_BIN)
 	./$(CORE_BIN) +UVM_TESTNAME=ecall_relocated_test
 	./$(CORE_BIN) +UVM_TESTNAME=ecall_wrong_path_test
 	./$(CORE_BIN) +UVM_TESTNAME=ecall_decode_negative_test
+
+run-csr: $(CORE_BIN)
+	for t in $(CSR_TESTS); do ./$(CORE_BIN) +UVM_TESTNAME=$$t || exit 1; done
 
 # Run one full-core test: make -C uvm run-test TEST=ecall_smoke_test
 run-test: $(CORE_BIN)

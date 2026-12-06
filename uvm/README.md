@@ -11,11 +11,35 @@ uvm/
 │   ├── core_types.svh          register-write / store / trap event structs
 │   ├── rv32_encoder.svh        RV32 instruction encoders for test programs
 │   ├── core_program_*.svh      program item, sequencer, sequence, driver
+│   ├── core_loader.svh         boots the core with a program (shared by drivers)
 │   └── *_monitor.svh           register-write, memory-store and trap monitors
 ├── ecall/              ECALL bench, package ecall_uvm_pkg (scoreboard, env,
 │                       program factory, four tests)
+├── csr/                CSR bench, package csr_uvm_pkg
+│   ├── csr_item.svh            one CSR instruction (op, address, data, result)
+│   ├── csr_executive.svh       resident program and mailbox memory map
+│   ├── csr_executive_driver.svh  runs csr_items on the core, one at a time
+│   ├── csr_*_seq.svh           sequences (base helpers, smoke)
+│   └── csr_env.svh, csr_tests.svh
 └── tb/core_uvm_top.sv  the single top module for all full-core benches
 ```
+
+### How the CSR bench reaches the CSRs
+
+CSRs are not memory-mapped and reset clears them, so the bench cannot reset
+the core for every access. Instead it boots a small **executive** program
+once per test. The executive polls a mailbox in memory. For each access the
+driver:
+
+1. writes one CSR instruction into a fixed instruction **slot**,
+2. writes the operand, then sets the command word,
+3. waits for the executive to run the slot, store `rd`, and clear the command.
+
+Any CSR address and any CSR instruction form can be tested this way,
+including unimplemented addresses. If an access traps, the executive's
+handler records `mcause`, so the access reports a trap instead of hanging.
+See the comment block in `csr/csr_executive.svh` for the memory map. A test
+that writes `mtvec` must restore it to `csr_executive::HANDLER` afterwards.
 
 Conventions:
 - **One class per `.svh` file.** Each package's `.sv` file includes them in
@@ -45,6 +69,7 @@ Run these targets inside the devcontainer. For another environment, set
 make -C uvm run                              # Everything (installs UVM first if needed)
 make -C uvm run-alu                          # Standalone ALU bench
 make -C uvm run-ecall                        # Four full-core ECALL tests; requires Zicsr
+make -C uvm run-csr                          # CSR tests
 make -C uvm run-test TEST=ecall_smoke_test   # One full-core test
 make -C uvm setup                            # Only find or install UVM
 ```

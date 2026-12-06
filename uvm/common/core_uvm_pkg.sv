@@ -10,6 +10,7 @@ package core_uvm_pkg;
   `include "core_types.svh"
   `include "rv32_encoder.svh"
   `include "core_program_item.svh"
+  `include "core_loader.svh"
   `include "core_program_sequencer.svh"
   `include "core_program_sequence.svh"
   `include "core_program_driver.svh"

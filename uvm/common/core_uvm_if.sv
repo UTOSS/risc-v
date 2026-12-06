@@ -12,6 +12,15 @@ interface core_uvm_if(input logic clk);
   logic [31:0] mem_words [0:1023];
   logic [31:0] rf_seed [0:31];
 
+  // Single-word memory access while the core runs (used by the CSR
+  // executive mailbox). poke_* writes one word at the next negedge;
+  // peek_data shows memory word peek_index combinationally.
+  logic poke_en;
+  logic [9:0] poke_index;
+  logic [31:0] poke_data;
+  logic [9:0] peek_index;
+  logic [31:0] peek_data;
+
   // Register-file write port
   logic reg_write;
   logic [4:0] reg_addr;

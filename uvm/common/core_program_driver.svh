@@ -1,5 +1,5 @@
-// Loads a program into memory under reset, seeds the register file, releases
-// reset, then runs until the completion write (plus drain cycles) or a timeout.
+// Boots the core with each program (see core_loader), then runs until the
+// completion write (plus drain cycles) or a timeout.
 
 class core_program_driver extends uvm_driver #(core_program_item);
   `uvm_component_utils(core_program_driver)
@@ -21,36 +21,12 @@ class core_program_driver extends uvm_driver #(core_program_item);
     core_program_item item;
     forever begin
       seq_item_port.get_next_item(item);
-      load_program(item);
+      core_loader::load(vif, item);
       ap.write(item);
       run_until_complete(item);
       #1ns;
       seq_item_port.item_done();
     end
-  endtask
-
-  // Hold reset, copy the image into memory (unused words become NOPs), wait
-  // 8 cycles, release reset, then seed x1..x31.
-  protected task load_program(core_program_item item);
-    @(negedge vif.clk);
-    vif.reset <= 1'b1;
-    for (int i = 0; i < 1024; i++)
-      vif.mem_words[i] <= item.word_valid[i] ? item.words[i] : rv32_encoder::NOP;
-    for (int i = 0; i < 32; i++)
-      vif.rf_seed[i] <= item.seed_valid[i] ? item.seed_regs[i] : 32'b0;
-    vif.mem_load <= 1'b1;
-    vif.rf_load <= 1'b0;
-    @(negedge vif.clk);
-    #1ps;
-    vif.mem_load <= 1'b0;
-    repeat (8) @(posedge vif.clk);
-    @(negedge vif.clk);
-    #1ps;
-    vif.reset <= 1'b0;
-    vif.rf_load <= 1'b1;
-    @(negedge vif.clk);
-    #1ps;
-    vif.rf_load <= 1'b0;
   endtask
 
   protected task run_until_complete(core_program_item item);
