@@ -1,7 +1,7 @@
 # Native SystemVerilog UVM verification with Verilator
 
-This directory contains the SystemVerilog UVM benches. They are replacing the
-`PyUVM/` flows.
+This directory contains the repo's SystemVerilog UVM benches (`make test_uvm`
+from the repo root). They replaced the earlier PyUVM benches.
 
 ```
 test/uvm/

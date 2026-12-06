@@ -77,19 +77,19 @@ COPY --from=oss-cad-suite /opt/oss-cad-suite /opt/oss-cad-suite
 COPY --from=oss-cad-suite /etc/profile.d/oss-cad-suite.sh /etc/profile.d/oss-cad-suite.sh
 ENV PATH="/opt/oss-cad-suite/bin:${PATH}"
 
-# install cocotb and pyuvm verification dependencies
+# install cocotb for Python testbenches
 USER root
-COPY test/PyUVM/requirements.txt /tmp/pyuvm-requirements.txt
+COPY infra/requirements-cocotb.txt /tmp/requirements-cocotb.txt
 RUN apt update && apt install -y python3 python3-pip libpython3-dev && \
-    python3 -m pip install --no-cache-dir -r /tmp/pyuvm-requirements.txt
+    python3 -m pip install --no-cache-dir -r /tmp/requirements-cocotb.txt
 
 # Select system-Python cocotb without shadowing OSS CAD Suite simulator wrappers.
-RUN mkdir -p /opt/pyuvm/bin && \
-    ln -s /usr/local/bin/cocotb-config /opt/pyuvm/bin/cocotb-config
-ENV PATH="/opt/pyuvm/bin:${PATH}"
-RUN test "$(command -v cocotb-config)" = /opt/pyuvm/bin/cocotb-config && \
+RUN mkdir -p /opt/cocotb/bin && \
+    ln -s /usr/local/bin/cocotb-config /opt/cocotb/bin/cocotb-config
+ENV PATH="/opt/cocotb/bin:${PATH}"
+RUN test "$(command -v cocotb-config)" = /opt/cocotb/bin/cocotb-config && \
     test "$(cocotb-config --python-bin)" = "$(python3 -c 'import sys; print(sys.executable)')" && \
-    python3 -c "import cocotb, pyuvm; assert cocotb.__version__ == '1.9.2'" && \
+    python3 -c "import cocotb; assert cocotb.__version__ == '1.9.2'" && \
     test "$(command -v verilator)" = /opt/oss-cad-suite/bin/verilator && \
     verilator --version
 

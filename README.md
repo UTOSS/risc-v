@@ -28,7 +28,7 @@ flowchart BT
   subgraph test_blk["<code>test/</code> verification & test suites"]
     direction LR
     t_sv["<code>sv/</code><br/>SV Unit Testbenches"]:::test
-    t_pyuvm["<code>PyUVM/</code><br/>PyUVM & cocotb"]:::test
+    t_uvm["<code>uvm/</code><br/>SystemVerilog UVM"]:::test
     t_riscof["<code>riscof/</code><br/>ISA Compliance"]:::test
     t_dv["<code>utoss_riscv_dv/</code><br/>Random Instruction DV"]:::test
     t_mcy["<code>mcy/</code><br/>Mutation Coverage"]:::test

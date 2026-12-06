@@ -1,6 +1,7 @@
 // Directed CSR checks, checked against the register model.
 //
-// Covers the cases of PyUVM/csr/program.py (same operands) plus the RAL
+// Covers every CSR operation with fixed operands (the cases of the former
+// PyUVM CSR test, also run back to back by csr_back_to_back_test) plus the RAL
 // write/read API on every writable CSR. Every step checks the old value
 // returned in rd, then the new value with mirror(UVM_CHECK).
 
