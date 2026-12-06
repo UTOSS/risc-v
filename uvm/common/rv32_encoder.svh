@@ -17,6 +17,10 @@ class rv32_encoder;
     return ((imm & 'hfff) << 20) | (rs1 << 15) | (rd << 7) | 'h13;
   endfunction
 
+  static function bit [31:0] add(int rd, int rs1, int rs2);
+    return (rs2 << 20) | (rs1 << 15) | (rd << 7) | 'h33;
+  endfunction
+
   static function bit [31:0] csr(int address, int rd, int funct3, int rs1);
     return (address << 20) | (rs1 << 15) | (funct3 << 12) | (rd << 7) | 'h73;
   endfunction

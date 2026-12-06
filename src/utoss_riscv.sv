@@ -42,6 +42,18 @@ module utoss_riscv
   logic div_start_e, div_cancel_e;
 `endif
 
+  // Value forwarded from the MEM stage to EX: the rd value of the instruction
+  // in MEM. For a CSR instruction that is the CSR read (csr_data), not
+  // alu_result. Loads are not forwarded from MEM (the hazard unit stalls them).
+  data_t      mem_forward_result;
+`ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
+  assign mem_forward_result = (ex_to_mem_reg.result_src == RESULT_SRC__CSR_READ)
+                            ? ex_to_mem_reg.csr_data
+                            : ex_to_mem_reg.alu_result;
+`else
+  assign mem_forward_result = ex_to_mem_reg.alu_result;
+`endif
+
 `ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
   ext__zicsr__types::csr_wb_request_t wb_csr_wb_request;
   ext__zicsr__types::csr_request_t id_csr_request;
@@ -131,7 +143,7 @@ module utoss_riscv
     , .hz_forward_b ( hz_forward_b )
 
     , .wb_result      ( wb_result                )
-    , .mem_alu_result ( ex_to_mem_reg.alu_result )
+    , .mem_alu_result ( mem_forward_result       )
 
     , .ex_to_mem ( ex_to_mem_out )
     , .ex_to_if  ( ex_to_if_out  )

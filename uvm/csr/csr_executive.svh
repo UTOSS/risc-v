@@ -80,10 +80,6 @@ class csr_executive;
     // Trap handler: record the cause, flag the trap, return to the loop.
     pc = HANDLER;
     pc = put(p, pc, rv32_encoder::csr(CSR_MCAUSE, T4, rv32_encoder::CSRRS, 0));
-    // Known RTL bug: a CSR read result used by the very next instruction is
-    // forwarded from the MEM stage as the ALU result instead of the CSR value
-    // (see csr_read_use_test). The NOP keeps the bench independent of it.
-    pc = put(p, pc, rv32_encoder::NOP);
     pc = put(p, pc, rv32_encoder::sw(T4, 0, MBOX_CAUSE));
     pc = put(p, pc, rv32_encoder::addi(T5, 0, 1));
     pc = put(p, pc, rv32_encoder::sw(T5, 0, MBOX_TRAP));

@@ -6,7 +6,7 @@ class core_program_item extends uvm_sequence_item;
   bit [1023:0] word_valid;
   bit [31:0] seed_regs[0:31];
   bit [31:0] seed_valid;
-  register_write_t expected_writes[0:4];
+  register_write_t expected_writes[0:7];
   trap_event_t expected_traps[0:0];
   int unsigned expected_write_count;
   int unsigned expected_trap_count;
@@ -43,6 +43,7 @@ class core_program_item extends uvm_sequence_item;
   endfunction
 
   function void add_expected_write(int unsigned rd, bit [31:0] data);
+    if (expected_write_count >= $size(expected_writes)) `uvm_fatal("BAD_PROGRAM", "too many expected writes")
     expected_writes[expected_write_count].rd = rd[4:0];
     expected_writes[expected_write_count].data = data;
     expected_write_count++;

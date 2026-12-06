@@ -3,10 +3,9 @@
 // only appear when dependent instructions run back to back.
 //
 // csr_read_use_test: a CSR read whose result is used by the very next
-// instruction. It currently FAILS on the RTL: the hazard unit forwards
-// alu_result from the MEM stage, but a CSR instruction's rd value
-// (csr_data) is only selected in WB, so the consumer gets the wrong value.
-// Fix: forward csr_data for CSR reads in MEM, or stall one cycle like loads.
+// instruction, through both forwarding paths (rs1 and rs2). Regression test
+// for a bug where the MEM stage forwarded alu_result instead of the CSR
+// value (fixed in src/utoss_riscv.sv, mem_forward_result).
 
 class csr_program_test_base extends uvm_test;
   `uvm_component_utils(csr_program_test_base)
@@ -59,7 +58,11 @@ class csr_read_use_test extends csr_program_test_base;
     code.push_back(rv32_encoder::NOP);
     code.push_back(rv32_encoder::NOP);
     code.push_back(rv32_encoder::csr(CSR_MSCRATCH, 2, rv32_encoder::CSRRS, 0));  // x2 = mscratch
-    code.push_back(rv32_encoder::addi(3, 2, 0));                                 // x3 = x2, right away
+    code.push_back(rv32_encoder::addi(3, 2, 0));                                 // x3 = x2 (rs1 path)
+    code.push_back(rv32_encoder::NOP);
+    code.push_back(rv32_encoder::NOP);
+    code.push_back(rv32_encoder::csr(CSR_MSCRATCH, 4, rv32_encoder::CSRRS, 0));  // x4 = mscratch
+    code.push_back(rv32_encoder::add(5, 0, 4));                                  // x5 = x4 (rs2 path)
     code.push_back(rv32_encoder::addi(31, 0, 1));                                // done
     code.push_back(rv32_encoder::SPIN);
     foreach (code[i]) p.put_word(i, code[i]);
@@ -68,6 +71,8 @@ class csr_read_use_test extends csr_program_test_base;
     p.add_expected_write(1, 'h55);
     p.add_expected_write(2, 'h55);
     p.add_expected_write(3, 'h55);
+    p.add_expected_write(4, 'h55);
+    p.add_expected_write(5, 'h55);
     p.add_expected_write(31, 1);
     return p;
   endfunction

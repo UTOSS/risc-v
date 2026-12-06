@@ -17,10 +17,10 @@ CORE_TB_SRCS := common/core_uvm_if.sv common/core_uvm_pkg.sv ecall/ecall_uvm_pkg
 	csr/ral/csr_ral_pkg.sv csr/csr_uvm_pkg.sv tb/core_uvm_top.sv
 CORE_TB_DEPS := $(CORE_TB_SRCS) $(wildcard common/*.svh ecall/*.svh csr/*.svh)
 CSR_TESTS := csr_smoke_test csr_hw_reset_test csr_bit_bash_test csr_directed_test \
-	csr_ecall_side_effect_test
+	csr_ecall_side_effect_test csr_read_use_test
 # Tests that expose known, still-open RTL bugs. Not part of `run` (CI) until
 # the bug is fixed; then move the test to CSR_TESTS.
-KNOWN_BUG_TESTS := csr_read_use_test
+KNOWN_BUG_TESTS :=
 ROOT_MAKE := $(MAKE) -s --no-print-directory -C $(REPO_ROOT)
 CORE_SRCS := $(addprefix $(REPO_ROOT)/,$(shell $(ROOT_MAKE) print_srcs ENV=simulation UTOSS_RISCV_CONFIG=$(UTOSS_RISCV_CONFIG)))
 CORE_SRCS := $(filter-out $(REPO_ROOT)/envs/simulation/top_tb.sv,$(CORE_SRCS))

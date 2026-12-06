@@ -83,10 +83,11 @@ disagrees with `src/ext/zicsr/csr_data.sv`.
 kept out of `run` (and CI) until the bug is fixed; then the test moves to
 `CSR_TESTS` in the Makefile.
 
-- `csr_read_use_test`: a CSR read whose result is used by the very next
-  instruction gets the wrong value. The hazard unit forwards `alu_result`
-  from the MEM stage, but a CSR instruction's `rd` value (`csr_data`) is
-  only selected in WB.
+None open. Fixed so far:
+
+- CSR read used by the next instruction got `alu_result` forwarded from the
+  MEM stage instead of the CSR value. Fixed in `src/utoss_riscv.sv`
+  (`mem_forward_result`); regression test `csr_read_use_test`.
 
 Conventions:
 - **One class per `.svh` file.** Each package's `.sv` file includes them in
