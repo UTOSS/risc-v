@@ -14,9 +14,13 @@ ALU_BIN := $(BUILD_DIR)/alu/Valu_uvm_top
 CORE_BIN := $(BUILD_DIR)/core/Vcore_uvm_top
 # Full-core bench sources, in compile order: interface, shared package, bench packages, top.
 CORE_TB_SRCS := common/core_uvm_if.sv common/core_uvm_pkg.sv ecall/ecall_uvm_pkg.sv \
-	csr/csr_uvm_pkg.sv tb/core_uvm_top.sv
+	csr/ral/csr_ral_pkg.sv csr/csr_uvm_pkg.sv tb/core_uvm_top.sv
 CORE_TB_DEPS := $(CORE_TB_SRCS) $(wildcard common/*.svh ecall/*.svh csr/*.svh)
-CSR_TESTS := csr_smoke_test
+CSR_TESTS := csr_smoke_test csr_hw_reset_test csr_bit_bash_test csr_directed_test \
+	csr_ecall_side_effect_test
+# Tests that expose known, still-open RTL bugs. Not part of `run` (CI) until
+# the bug is fixed; then move the test to CSR_TESTS.
+KNOWN_BUG_TESTS := csr_read_use_test
 ROOT_MAKE := $(MAKE) -s --no-print-directory -C $(REPO_ROOT)
 CORE_SRCS := $(addprefix $(REPO_ROOT)/,$(shell $(ROOT_MAKE) print_srcs ENV=simulation UTOSS_RISCV_CONFIG=$(UTOSS_RISCV_CONFIG)))
 CORE_SRCS := $(filter-out $(REPO_ROOT)/envs/simulation/top_tb.sv,$(CORE_SRCS))
@@ -36,7 +40,7 @@ COMMON_FLAGS := --binary --timing -j $(JOBS) -sv -Wno-fatal \
 	+define+UVM_NO_DPI +incdir+$(UVM_HOME) +incdir+$(REPO_ROOT) \
 	-Wno-WIDTHTRUNC -Wno-WIDTHEXPAND -Wno-TIMESCALEMOD -I$(REPO_ROOT)
 
-.PHONY: all setup run run-alu run-ecall run-csr run-test clean
+.PHONY: all setup run run-alu run-ecall run-csr run-known-bugs run-test check-csr-spec clean
 all: $(ALU_BIN) $(CORE_BIN)
 
 # Download and install UVM per user when no install is found. Runs once.
@@ -69,8 +73,15 @@ run-ecall: $(CORE_BIN)
 	./$(CORE_BIN) +UVM_TESTNAME=ecall_wrong_path_test
 	./$(CORE_BIN) +UVM_TESTNAME=ecall_decode_negative_test
 
-run-csr: $(CORE_BIN)
+run-csr: check-csr-spec $(CORE_BIN)
 	for t in $(CSR_TESTS); do ./$(CORE_BIN) +UVM_TESTNAME=$$t || exit 1; done
+
+run-known-bugs: $(CORE_BIN)
+	for t in $(KNOWN_BUG_TESTS); do ./$(CORE_BIN) +UVM_TESTNAME=$$t; done
+
+# The CSR spec, the RTL and the generated register model must agree.
+check-csr-spec:
+	python3 csr/gen/gen_csr.py --check
 
 # Run one full-core test: make -C uvm run-test TEST=ecall_smoke_test
 run-test: $(CORE_BIN)

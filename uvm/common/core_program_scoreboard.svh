@@ -1,8 +1,10 @@
 // Compares the observed register writes, stores and trap events against the
-// streams the program item expects, in order.
+// streams the program item expects, in order. Any store is unexpected, and
+// the sentinel word at 0x300 must still hold a5a5_5a5a (a wrong-path store
+// would overwrite it), so programs must place that sentinel.
 
-class ecall_scoreboard extends uvm_scoreboard;
-  `uvm_component_utils(ecall_scoreboard)
+class core_program_scoreboard extends uvm_scoreboard;
+  `uvm_component_utils(core_program_scoreboard)
   uvm_tlm_analysis_fifo #(core_program_item) program_fifo;
   uvm_tlm_analysis_fifo #(register_write_t) writes_fifo;
   uvm_tlm_analysis_fifo #(memory_write_t) stores_fifo;
@@ -44,7 +46,9 @@ class ecall_scoreboard extends uvm_scoreboard;
       if (write_index >= program_item.expected_write_count)
         `uvm_error("EXTRA_WRITE", $sformatf("unexpected register write x%0d=%08h", wr.rd, wr.data))
       else if (wr !== program_item.expected_writes[write_index])
-        `uvm_error("WRITE_MISMATCH", $sformatf("write %0d expected %p got %p", write_index, program_item.expected_writes[write_index], wr))
+        `uvm_error("WRITE_MISMATCH", $sformatf("write %0d: expected x%0d=%08h, got x%0d=%08h", write_index,
+                   program_item.expected_writes[write_index].rd, program_item.expected_writes[write_index].data,
+                   wr.rd, wr.data))
       write_index++;
     end
     if (write_index != program_item.expected_write_count)
@@ -69,7 +73,7 @@ class ecall_scoreboard extends uvm_scoreboard;
       `uvm_error("SENTINEL", $sformatf("wrong-path store changed sentinel to %08h", vif.sentinel))
 
     if (uvm_report_server::get_server().get_severity_count(UVM_ERROR) != 0)
-      $fatal(1, "ECALL scoreboard failed; see UVM errors above");
-    `uvm_info("ECALL_PASS", "program results, trap events, flush side effects and completion match", UVM_LOW)
+      $fatal(1, "program scoreboard failed; see UVM errors above");
+    `uvm_info("PROGRAM_PASS", "program results, trap events, flush side effects and completion match", UVM_LOW)
   endfunction
 endclass

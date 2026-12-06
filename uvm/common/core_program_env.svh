@@ -1,11 +1,14 @@
-class ecall_env extends uvm_env;
-  `uvm_component_utils(ecall_env)
+// Runs whole programs on the core (core_program_driver) and checks them with
+// core_program_scoreboard.
+
+class core_program_env extends uvm_env;
+  `uvm_component_utils(core_program_env)
   core_program_sequencer sequencer;
   core_program_driver driver;
   register_write_monitor writes;
   memory_write_monitor stores;
   trap_monitor traps;
-  ecall_scoreboard scoreboard;
+  core_program_scoreboard scoreboard;
 
   function new(string name, uvm_component parent);
     super.new(name, parent);
@@ -18,7 +21,7 @@ class ecall_env extends uvm_env;
     writes = register_write_monitor::type_id::create("writes", this);
     stores = memory_write_monitor::type_id::create("stores", this);
     traps = trap_monitor::type_id::create("traps", this);
-    scoreboard = ecall_scoreboard::type_id::create("scoreboard", this);
+    scoreboard = core_program_scoreboard::type_id::create("scoreboard", this);
   endfunction
 
   function void connect_phase(uvm_phase phase);

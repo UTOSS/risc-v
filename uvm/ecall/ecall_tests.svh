@@ -2,7 +2,7 @@
 
 class ecall_test_base extends uvm_test;
   `uvm_component_utils(ecall_test_base)
-  ecall_env env;
+  core_program_env env;
   virtual core_uvm_if vif;
   int unsigned mode = ecall_program_factory::MODE_TRAP;
   int unsigned padding = 8;
@@ -16,7 +16,7 @@ class ecall_test_base extends uvm_test;
     super.build_phase(phase);
     if (!uvm_config_db#(virtual core_uvm_if)::get(this, "", "core_vif", vif))
       `uvm_fatal("NOVIF", "core_uvm_if was not configured")
-    env = ecall_env::type_id::create("env", this);
+    env = core_program_env::type_id::create("env", this);
   endfunction
 
   task run_phase(uvm_phase phase);

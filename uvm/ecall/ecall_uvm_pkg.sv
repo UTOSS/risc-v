@@ -7,8 +7,6 @@ package ecall_uvm_pkg;
   import core_uvm_pkg::*;
   `include "uvm_macros.svh"
 
-  `include "ecall_scoreboard.svh"
-  `include "ecall_env.svh"
   `include "ecall_program_factory.svh"
   `include "ecall_tests.svh"
 endpackage

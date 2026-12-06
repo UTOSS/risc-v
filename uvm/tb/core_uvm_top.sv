@@ -48,6 +48,14 @@ module core_uvm_top;
   end
   assign core_bus.peek_data = core_dut.u_memory.M[core_bus.peek_index];
 
+  // CSR executive mailbox, observed by the passive CSR monitor
+  assign core_bus.csr_slot = core_dut.u_memory.M[csr_executive::SLOT / 4];
+  assign core_bus.csr_mbox_cmd = core_dut.u_memory.M[csr_executive::MBOX_CMD / 4];
+  assign core_bus.csr_mbox_wdata = core_dut.u_memory.M[csr_executive::MBOX_WDATA / 4];
+  assign core_bus.csr_mbox_rdata = core_dut.u_memory.M[csr_executive::MBOX_RDATA / 4];
+  assign core_bus.csr_mbox_trap = core_dut.u_memory.M[csr_executive::MBOX_TRAP / 4];
+  assign core_bus.csr_mbox_cause = core_dut.u_memory.M[csr_executive::MBOX_CAUSE / 4];
+
   initial begin
     core_bus.reset = 1'b1;
     core_bus.mem_load = 1'b0;

@@ -10,17 +10,24 @@ uvm/
 │   ├── core_uvm_if.sv          signals the benches drive and observe
 │   ├── core_types.svh          register-write / store / trap event structs
 │   ├── rv32_encoder.svh        RV32 instruction encoders for test programs
-│   ├── core_program_*.svh      program item, sequencer, sequence, driver
 │   ├── core_loader.svh         boots the core with a program (shared by drivers)
+│   ├── core_program_*.svh      run whole programs: item, sequencer, sequence,
+│   │                           driver, scoreboard, env
 │   └── *_monitor.svh           register-write, memory-store and trap monitors
-├── ecall/              ECALL bench, package ecall_uvm_pkg (scoreboard, env,
-│                       program factory, four tests)
+├── ecall/              ECALL bench, package ecall_uvm_pkg (program factory, four tests)
 ├── csr/                CSR bench, package csr_uvm_pkg
-│   ├── csr_item.svh            one CSR instruction (op, address, data, result)
+│   ├── spec/utoss_csr.yaml     THE CSR SPEC: single source of truth (riscv-dv format)
+│   ├── gen/gen_csr.py          generates ral/ from the spec; --check compares with RTL
+│   ├── ral/csr_ral_pkg.sv      GENERATED register model (do not edit)
+│   ├── csr_item.svh            one instruction run by the executive
 │   ├── csr_executive.svh       resident program and mailbox memory map
-│   ├── csr_executive_driver.svh  runs csr_items on the core, one at a time
-│   ├── csr_*_seq.svh           sequences (base helpers, smoke)
-│   └── csr_env.svh, csr_tests.svh
+│   ├── csr_executive_driver.svh, csr_monitor.svh   transport
+│   ├── csr_reg_adapter.svh     RAL <-> csr_item
+│   ├── csr_trap_predictor.svh  hardware CSR writes (trap entry) -> model
+│   ├── csr_env.svh             env: RAL model, adapter, predictor, agents
+│   ├── csr_*_seq.svh           sequences
+│   ├── csr_tests.svh           register tests
+│   └── csr_hazard_tests.svh    back-to-back program tests (pipeline hazards)
 └── tb/core_uvm_top.sv  the single top module for all full-core benches
 ```
 
@@ -40,6 +47,46 @@ including unimplemented addresses. If an access traps, the executive's
 handler records `mcause`, so the access reports a trap instead of hanging.
 See the comment block in `csr/csr_executive.svh` for the memory map. A test
 that writes `mtvec` must restore it to `csr_executive::HANDLER` afterwards.
+
+### The CSR register model (RAL)
+
+The CSR bench uses the textbook UVM register-layer setup:
+
+```
+sequences --(RAL write/read or csr_items)--> sequencer --> driver --> core
+core --> csr_monitor --> uvm_reg_predictor (via csr_reg_adapter) --> mirror
+core --> trap_monitor --> csr_trap_predictor --------------------> mirror
+```
+
+- **Explicit prediction:** the mirror follows what the monitor observes,
+  not what was requested (`auto_predict` is off). `check_on_read` makes the
+  predictor compare every observed read with the mirror.
+- **Hardware writes:** mepc and mcause change on trap entry without a CSR
+  instruction; `csr_trap_predictor` feeds those writes into the model.
+  Future privileged features (mstatus on trap/mret, interrupts) go there too.
+- **Built-in tests:** `uvm_reg_hw_reset_seq` and `uvm_reg_bit_bash_seq` run
+  unchanged. Exclusions use the standard `NO_REG_*` resource attributes, and
+  every exclusion logs its reason.
+
+**Adding or changing a CSR:**
+1. Edit `csr/spec/utoss_csr.yaml`.
+2. Run `python3 uvm/csr/gen/gen_csr.py`.
+3. Commit the spec and `csr/ral/csr_ral_pkg.sv` together.
+
+`make -C uvm run-csr` (and CI) runs `gen_csr.py --check`. It fails if the
+generated file is stale, or if the spec's address, reset value or write mask
+disagrees with `src/ext/zicsr/csr_data.sv`.
+
+### Known RTL bugs
+
+`make -C uvm run-known-bugs` runs tests that expose open RTL bugs. These are
+kept out of `run` (and CI) until the bug is fixed; then the test moves to
+`CSR_TESTS` in the Makefile.
+
+- `csr_read_use_test`: a CSR read whose result is used by the very next
+  instruction gets the wrong value. The hazard unit forwards `alu_result`
+  from the MEM stage, but a CSR instruction's `rd` value (`csr_data`) is
+  only selected in WB.
 
 Conventions:
 - **One class per `.svh` file.** Each package's `.sv` file includes them in
@@ -69,7 +116,8 @@ Run these targets inside the devcontainer. For another environment, set
 make -C uvm run                              # Everything (installs UVM first if needed)
 make -C uvm run-alu                          # Standalone ALU bench
 make -C uvm run-ecall                        # Four full-core ECALL tests; requires Zicsr
-make -C uvm run-csr                          # CSR tests
+make -C uvm run-csr                          # CSR spec check + CSR tests
+make -C uvm run-known-bugs                   # tests for open RTL bugs (expected to fail)
 make -C uvm run-test TEST=ecall_smoke_test   # One full-core test
 make -C uvm setup                            # Only find or install UVM
 ```

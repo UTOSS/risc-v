@@ -1,4 +1,10 @@
-// CSR tests. Each test runs one top-level sequence on csr_env.
+// CSR tests. csr_test_base builds csr_env; each test overrides run_body().
+//
+//   csr_smoke_test              executive transport, explicit expected values
+//   csr_hw_reset_test           uvm_reg_hw_reset_seq: reset values
+//   csr_bit_bash_test           uvm_reg_bit_bash_seq: every bit of every writable CSR
+//   csr_directed_test           every CSR instruction form, masks, read-only, unimplemented
+//   csr_ecall_side_effect_test  hardware writes to mepc/mcause on ECALL
 
 class csr_test_base extends uvm_test;
   `uvm_component_utils(csr_test_base)
@@ -13,17 +19,30 @@ class csr_test_base extends uvm_test;
     env = csr_env::type_id::create("env", this);
   endfunction
 
-  // Override to choose the sequence the test runs.
-  virtual function csr_base_seq create_sequence();
-    return csr_base_seq::type_id::create("seq");
-  endfunction
-
   task run_phase(uvm_phase phase);
-    csr_base_seq seq = create_sequence();
     phase.raise_objection(this);
-    seq.start(env.sequencer);
+    // The executive installs its trap handler in mtvec while booting, before
+    // any monitored access, so tell the model.
+    void'(env.regmodel.mtvec.predict(csr_executive::HANDLER));
+    run_body();
     phase.drop_objection(this);
   endtask
+
+  virtual task run_body();
+  endtask
+
+  // Start a csr_base_seq-derived sequence with the register model.
+  protected task start_csr_seq(csr_base_seq seq);
+    seq.model = env.regmodel;
+    seq.start(env.sequencer);
+  endtask
+
+  // Exclude one register from a built-in register sequence (UVM resource
+  // attributes: NO_REG_TESTS, NO_REG_HW_RESET_TEST, NO_REG_BIT_BASH_TEST, ...).
+  protected function void exclude(uvm_reg rg, string attribute, string reason);
+    uvm_resource_db#(bit)::set({"REG::", rg.get_full_name()}, attribute, 1, this);
+    `uvm_info("CSR_EXCLUDE", $sformatf("%s excluded from %s: %s", rg.get_name(), attribute, reason), UVM_LOW)
+  endfunction
 
   // Exit with a failure status if anything went wrong, so make fails too.
   function void report_phase(uvm_phase phase);
@@ -36,13 +55,62 @@ endclass
 
 class csr_smoke_test extends csr_test_base;
   `uvm_component_utils(csr_smoke_test)
-
   function new(string name, uvm_component parent);
     super.new(name, parent);
   endfunction
+  virtual task run_body();
+    start_csr_seq(csr_smoke_seq::type_id::create("seq"));
+  endtask
+endclass
 
-  virtual function csr_base_seq create_sequence();
-    csr_smoke_seq seq = csr_smoke_seq::type_id::create("seq");
-    return seq;
+class csr_hw_reset_test extends csr_test_base;
+  `uvm_component_utils(csr_hw_reset_test)
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
   endfunction
+  virtual task run_body();
+    uvm_reg_hw_reset_seq seq = uvm_reg_hw_reset_seq::type_id::create("seq");
+    exclude(env.regmodel.mtvec, "NO_REG_HW_RESET_TEST",
+            "the CSR executive writes its trap handler address while booting");
+    seq.model = env.regmodel;
+    seq.start(null);
+  endtask
+endclass
+
+class csr_bit_bash_test extends csr_test_base;
+  `uvm_component_utils(csr_bit_bash_test)
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+  virtual task run_body();
+    uvm_reg_bit_bash_seq seq = uvm_reg_bit_bash_seq::type_id::create("seq");
+    uvm_reg regs[$];
+    env.regmodel.get_registers(regs);
+    foreach (regs[i])
+      if (regs[i].get_rights() == "RO")
+        exclude(regs[i], "NO_REG_BIT_BASH_TEST",
+                "read-only CSR address space: the spec makes writes illegal");
+    seq.model = env.regmodel;
+    seq.start(null);
+  endtask
+endclass
+
+class csr_directed_test extends csr_test_base;
+  `uvm_component_utils(csr_directed_test)
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+  virtual task run_body();
+    start_csr_seq(csr_directed_seq::type_id::create("seq"));
+  endtask
+endclass
+
+class csr_ecall_side_effect_test extends csr_test_base;
+  `uvm_component_utils(csr_ecall_side_effect_test)
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+  virtual task run_body();
+    start_csr_seq(csr_ecall_seq::type_id::create("seq"));
+  endtask
 endclass

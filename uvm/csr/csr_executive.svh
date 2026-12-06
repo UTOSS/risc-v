@@ -80,6 +80,10 @@ class csr_executive;
     // Trap handler: record the cause, flag the trap, return to the loop.
     pc = HANDLER;
     pc = put(p, pc, rv32_encoder::csr(CSR_MCAUSE, T4, rv32_encoder::CSRRS, 0));
+    // Known RTL bug: a CSR read result used by the very next instruction is
+    // forwarded from the MEM stage as the ALU result instead of the CSR value
+    // (see csr_read_use_test). The NOP keeps the bench independent of it.
+    pc = put(p, pc, rv32_encoder::NOP);
     pc = put(p, pc, rv32_encoder::sw(T4, 0, MBOX_CAUSE));
     pc = put(p, pc, rv32_encoder::addi(T5, 0, 1));
     pc = put(p, pc, rv32_encoder::sw(T5, 0, MBOX_TRAP));
@@ -90,9 +94,11 @@ class csr_executive;
     return p;
   endfunction
 
-  // The SLOT instruction for one access: <op> t2, csr, t1 (or the immediate).
+  // The SLOT instruction for one access: <op> t2, csr, t1 (or the immediate),
+  // or the raw instruction for CSR_RAW.
   static function bit [31:0] slot_instruction(csr_item it);
     int rs1;
+    if (it.op == CSR_RAW) return it.raw_instr;
     if (it.is_immediate()) rs1 = it.wdata[4:0];
     else if (it.rs1_is_x0) rs1 = 0;
     else rs1 = T1;
