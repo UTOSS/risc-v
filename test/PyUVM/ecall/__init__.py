@@ -1,1 +1,0 @@
-"""Directed ECALL verification components."""

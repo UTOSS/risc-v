@@ -1,0 +1,4 @@
+# cocotb, available in the CI image and the devcontainer for contributors'
+# Python testbenches. The repo's own UVM benches are SystemVerilog (test/uvm).
+cocotb==1.9.2
+pytest==9.1.1

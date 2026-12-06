@@ -28,7 +28,7 @@ RISCOF_UTOSS_RISCV_ISA_CONFIG_TEMPLATE := $(RISCOF_DIR)/utoss_riscv/utoss_riscv_
 RISCOF_UTOSS_RISCV_ISA_CONFIG          := $(RISCOF_DIR)/utoss_riscv/utoss_riscv_isa.yaml
 
 MCY_DIR      := $(TEST_DIR)/mcy
-PYUVM_DIR    := $(TEST_DIR)/PyUVM
+UVM_DIR      := $(TEST_DIR)/uvm
 
 # =============
 # Build config
@@ -179,13 +179,11 @@ mcy:
 	cd $(MCY_DIR) && mcy purge && MCY_FILES="$(MCY_FILES)" mcy init && mcy run
 
 # ===========================
-# PyUVM verification
+# SystemVerilog UVM verification (see test/uvm/README.md)
 # ===========================
-.PHONY: test_pyuvm
-test_pyuvm:
-	cd $(PYUVM_DIR) && PYTHONPATH="$(CURDIR)/$(PYUVM_DIR)" python3 -m pytest --import-mode=importlib tests
-	$(MAKE) -C $(PYUVM_DIR) MODULE=test_alu
-	$(MAKE) -C $(PYUVM_DIR) MODULE=test_ecall UTOSS_RISCV_CONFIG=RV32IZicsr
+.PHONY: test_uvm
+test_uvm:
+	$(MAKE) -C $(UVM_DIR) run
 
 # ===========================
 # Create new testbench

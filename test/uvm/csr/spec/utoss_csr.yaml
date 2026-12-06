@@ -1,0 +1,113 @@
+# UTOSS RISC-V CSR specification: the single source of truth for the CSRs.
+#
+# Format: riscv-dv's csr_description schema (riscv-dv yaml/csr_template.yaml),
+# so the same file can drive riscv-dv's CSR tests. Each entry is one CSR:
+#
+#   csr:            name
+#   description:    free text
+#   address:        12-bit CSR number
+#   privilege_mode: M / S / U
+#   rv32:           fields, each with
+#     field_name, description
+#     type:       R     read-only (writes ignored)
+#                 WARL  write any, read legal
+#                 WLRL  write legal, read legal
+#                 WPRI  reserved; reads 0, writes ignored
+#     reset_val, msb, lsb
+#
+# test/uvm/csr/gen/gen_csr.py turns this file into the UVM register model and
+# checks it against the RTL (src/ext/zicsr/csr_data.sv). After editing:
+#
+#   python3 test/uvm/csr/gen/gen_csr.py           # regenerate
+#   python3 test/uvm/csr/gen/gen_csr.py --check   # what CI runs
+#
+# The fields describe what the RTL implements today. Where that differs
+# from the privileged spec, the description says so.
+
+- csr: mscratch
+  description: Machine scratch register.
+  address: 0x340
+  privilege_mode: M
+  rv32:
+    - field_name: VALUE
+      description: Scratch value for machine-mode software.
+      type: WARL
+      reset_val: 0
+      msb: 31
+      lsb: 0
+
+- csr: mhartid
+  description: Hart ID. This core has a single hart, number 0.
+  address: 0xF14
+  privilege_mode: M
+  rv32:
+    - field_name: HARTID
+      description: Hart number.
+      type: R
+      reset_val: 0
+      msb: 31
+      lsb: 0
+
+- csr: mtvec
+  description: Machine trap-vector base address.
+  address: 0x305
+  privilege_mode: M
+  rv32:
+    - field_name: BASE
+      description: Trap handler base address (4-byte aligned).
+      type: WARL
+      reset_val: 0
+      msb: 31
+      lsb: 2
+    - field_name: MODE
+      description: >
+        Vector mode. WARL in the spec; this core supports only Direct (0),
+        so the field is read-only zero.
+      type: R
+      reset_val: 0
+      msb: 1
+      lsb: 0
+
+- csr: mepc
+  description: Machine exception program counter. Written by hardware on a trap.
+  address: 0x341
+  privilege_mode: M
+  rv32:
+    - field_name: EPC
+      description: >
+        Exception PC. Spec deviation: without the C extension (IALIGN=32)
+        bit 1 should also read as zero; the RTL keeps it writable.
+      type: WARL
+      reset_val: 0
+      msb: 31
+      lsb: 1
+    - field_name: ZERO
+      description: Always zero.
+      type: R
+      reset_val: 0
+      msb: 0
+      lsb: 0
+
+- csr: mcause
+  description: Machine trap cause. Written by hardware on a trap.
+  address: 0x342
+  privilege_mode: M
+  rv32:
+    - field_name: INTERRUPT
+      description: 1 if the trap was an interrupt.
+      type: WARL
+      reset_val: 0
+      msb: 31
+      lsb: 31
+    - field_name: RESERVED
+      description: Upper exception-code bits. WLRL in the spec; not implemented (read zero).
+      type: R
+      reset_val: 0
+      msb: 30
+      lsb: 5
+    - field_name: CODE
+      description: Exception code.
+      type: WLRL
+      reset_val: 0
+      msb: 4
+      lsb: 0
