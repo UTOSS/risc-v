@@ -202,14 +202,21 @@ def render_tables_to_blocks(
     tables: List[Tuple[str, TableData]],
     svg_dir: Optional[str],
 ) -> List[str]:
-    """Render structured tables to SVG files and return Markdown embed snippets."""
+    """Render structured tables to light/dark SVG pairs and return <picture> snippets."""
     blocks: List[str] = []
     for svg_name, table in tables:
-        svg_xml, width, height = svg_table.render_table_svg(table)
+        stem, ext = os.path.splitext(svg_name)
+        light_name = f"{stem}-light{ext or '.svg'}"
+        dark_name = f"{stem}-dark{ext or '.svg'}"
+        light_xml, width, height = svg_table.render_table_svg(table, theme="light")
+        dark_xml, _, _ = svg_table.render_table_svg(table, theme="dark")
         if svg_dir is not None:
-            write_file(os.path.join(svg_dir, svg_name), svg_xml)
+            write_file(os.path.join(svg_dir, light_name), light_xml)
+            write_file(os.path.join(svg_dir, dark_name), dark_xml)
         blocks.append(
-            svg_table.render_svg_embed(svg_name, width, height, table.title or svg_name)
+            svg_table.render_picture_embed(
+                light_name, dark_name, width, height, table.title or svg_name
+            )
         )
     return blocks
 
@@ -1671,7 +1678,7 @@ def cmd_benchmarks(args: argparse.Namespace) -> None:
     write_file(os.path.join(args.out_dir, "embench.md"), embench_md)
 
 
-_SVG_IMG_SRC_RE = re.compile(r'(<img\b[^>]*\bsrc=")([^"]+\.svg)(")')
+_SVG_ATTR_RE = re.compile(r'(<(?:img|source)\b[^>]*\b(?:src|srcset)=")([^"]+\.svg)(")')
 
 
 def default_svg_dir_for_output(output_path: str) -> str:
@@ -1713,7 +1720,7 @@ def read_and_relocate_md(
         new_rel = "/".join(p for p in (svg_link_prefix, svg_subdir, base_fname) if p)
         return f"{prefix}{new_rel}{suffix}"
 
-    head = _SVG_IMG_SRC_RE.sub(_rewrite, head)
+    head = _SVG_ATTR_RE.sub(_rewrite, head)
     return head + tail
 
 
@@ -1733,10 +1740,13 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
         rel_svg = os.path.relpath(svg_dir, os.path.dirname(output_abs))
         svg_link_prefix = rel_svg.replace(os.sep, "/")
 
-    # Emit compact legend SVG
-    legend_xml, legend_w, legend_h = svg_table.render_legend_svg()
-    write_file(os.path.join(svg_dir, "legend.svg"), legend_xml)
-    legend_src = "/".join(p for p in (svg_link_prefix, "legend.svg") if p)
+    # Emit compact legend SVG pair (light + dark)
+    legend_light_xml, legend_w, legend_h = svg_table.render_legend_svg(theme="light")
+    legend_dark_xml, _, _ = svg_table.render_legend_svg(theme="dark")
+    write_file(os.path.join(svg_dir, "legend-light.svg"), legend_light_xml)
+    write_file(os.path.join(svg_dir, "legend-dark.svg"), legend_dark_xml)
+    legend_light_src = "/".join(p for p in (svg_link_prefix, "legend-light.svg") if p)
+    legend_dark_src = "/".join(p for p in (svg_link_prefix, "legend-dark.svg") if p)
 
     configs = set()
     if os.path.isdir(artifacts_dir):
@@ -1755,7 +1765,9 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
     lines: List[str] = [
         "## \U0001f4ca Synthesis, Hardening & Benchmark Report Summary Diff",
         "",
-        svg_table.render_svg_embed(legend_src, legend_w, legend_h, "Metrics diff legend"),
+        svg_table.render_picture_embed(
+            legend_light_src, legend_dark_src, legend_w, legend_h, "Metrics diff legend"
+        ),
         "",
     ]
 

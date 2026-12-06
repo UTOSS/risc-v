@@ -278,15 +278,23 @@ class TestMetricsDiff(unittest.TestCase):
         svg_dir = os.path.join(self.tmp, "svgs")
         out = md.diff_fit_summary(b, p, svg_dir=svg_dir)
 
-        self.assertIn('<div style="overflow-x: auto"><img src="fitter_summary.svg"', out)
-        self.assertIn('style="max-width: none"', out)
+        self.assertIn('<picture>', out)
+        self.assertIn('media="(prefers-color-scheme: dark)" srcset="fitter_summary-dark.svg"', out)
+        self.assertIn('media="(prefers-color-scheme: light)" srcset="fitter_summary-light.svg"', out)
+        self.assertIn('src="fitter_summary-light.svg"', out)
         self.assertIn("<summary>Full report: Fitter Summary</summary>", out)
         self.assertIn("Fitter Status : Successful - Sat Nov 28", out)
 
-        raw, root = parse_svg_file(os.path.join(svg_dir, "fitter_summary.svg"))
+        raw_l, root = parse_svg_file(os.path.join(svg_dir, "fitter_summary-light.svg"))
+        raw_d, root_d = parse_svg_file(os.path.join(svg_dir, "fitter_summary-dark.svg"))
         self.assertEqual(int(root.attrib["width"]), svg_table.BASE_WIDTH)
-        self.assertIn("@media (prefers-color-scheme: dark)", raw)
-        self.assertIn("Roboto Mono", raw)
+        self.assertEqual(int(root_d.attrib["width"]), svg_table.BASE_WIDTH)
+        self.assertEqual(root.attrib["data-theme"], "light")
+        self.assertEqual(root_d.attrib["data-theme"], "dark")
+        self.assertIn("--bg: #ffffff;", raw_l)
+        self.assertIn("--bg: #0d1117;", raw_d)
+        self.assertIn("Roboto Mono", raw_l)
+        self.assertIn("Roboto Mono", raw_d)
 
         texts = svg_all_text(root)
         # Metadata timestamp skipped; unchanged metrics omitted
@@ -314,7 +322,8 @@ class TestMetricsDiff(unittest.TestCase):
         out = md.diff_fit_summary(b, p, svg_dir=svg_dir)
         self.assertIn("*No changes detected*", out)
         self.assertIn("<details>", out)
-        self.assertFalse(os.path.exists(os.path.join(svg_dir, "fitter_summary.svg")))
+        self.assertFalse(os.path.exists(os.path.join(svg_dir, "fitter_summary-light.svg")))
+        self.assertFalse(os.path.exists(os.path.join(svg_dir, "fitter_summary-dark.svg")))
 
     def test_sta_summary_direction_and_negative_tns(self):
         b = self._write("base.sta.summary", STA_SUMMARY_BASE)
@@ -323,10 +332,11 @@ class TestMetricsDiff(unittest.TestCase):
         out = md.diff_sta_summary(b, p, svg_dir=svg_dir)
 
         table_part, details_part = out.split("<!-- FULL_REPORT_START -->", 1)
-        self.assertIn('src="timing_summary.svg"', table_part)
+        self.assertIn('src="timing_summary-light.svg"', table_part)
+        self.assertIn('srcset="timing_summary-dark.svg"', table_part)
         self.assertIn("Slow 1100mV 85C Model Hold", details_part)
 
-        _, root = parse_svg_file(os.path.join(svg_dir, "timing_summary.svg"))
+        _, root = parse_svg_file(os.path.join(svg_dir, "timing_summary-light.svg"))
         self.assertEqual(int(root.attrib["width"]), svg_table.BASE_WIDTH)
         texts = svg_all_text(root)
         # Setup slack increased -> good/up; Hold omitted; Fast setup slack dropped -> bad/down; TNS improved -> good/up
@@ -343,7 +353,7 @@ class TestMetricsDiff(unittest.TestCase):
             [("good", "up"), ("bad", "down"), ("good", "up")],
         )
 
-    def test_fitter_utilization_all_numeric_columns_and_overflow_width(self):
+    def test_fitter_utilization_drops_unchanged_columns_and_matches_base_width(self):
         b = self._write("base.csv", FITTER_CSV_BASE)
         p = self._write("pr.csv", FITTER_CSV_PR)
         pretty = self._write("pr.pretty.txt", "PRETTY CONTENT\n")
@@ -351,33 +361,21 @@ class TestMetricsDiff(unittest.TestCase):
         out = md.diff_fitter_by_entity(b, p, pretty, svg_dir=svg_dir)
 
         self.assertIn("PRETTY CONTENT", out)
-        raw, root = parse_svg_file(os.path.join(svg_dir, "fitter_by_entity.svg"))
-        # Wide 14-column table overflows beyond BASE_WIDTH without shrinking font
-        self.assertGreater(int(root.attrib["width"]), svg_table.BASE_WIDTH)
+        raw, root = parse_svg_file(os.path.join(svg_dir, "fitter_by_entity-light.svg"))
+        # Matches BASE_WIDTH exactly with identical font size (never shrunk on GitHub)
+        self.assertEqual(int(root.attrib["width"]), svg_table.BASE_WIDTH)
         self.assertIn(f"font-size: {svg_table.FONT_PRIMARY:g}px;", raw)
 
-        # All 13 numeric column headers present via data-header
+        # Only changed columns appear; unchanged columns are omitted
         hdrs = [
             el.attrib["data-header"]
             for el in root.iter(f"{SVG_NS}g")
             if "data-header" in el.attrib
         ]
-        for col in (
-            "ALMs Needed",
-            "[A] ALMs Used",
-            "[B] ALMs Recoverable",
-            "[C] ALMs Unavailable",
-            "ALMs (Mem)",
-            "Comb ALUTs",
-            "Registers",
-            "I/O Regs",
-            "Block Mem Bits",
-            "M10Ks",
-            "DSPs",
-            "Pins",
-            "Virtual Pins",
-        ):
+        for col in ("ALMs Needed", "[A] ALMs Used", "[B] ALMs Recoverable", "Comb ALUTs"):
             self.assertIn(col, hdrs)
+        for unchanged_col in ("M10Ks", "DSPs", "Pins", "Virtual Pins", "I/O Regs"):
+            self.assertNotIn(unchanged_col, hdrs)
 
         texts = svg_all_text(root)
         # Unchanged child rows omitted
@@ -406,10 +404,11 @@ class TestMetricsDiff(unittest.TestCase):
             svg_stem="hardening_utilization",
         )
         table_part, details_part = out.split("<!-- FULL_REPORT_START -->", 1)
-        self.assertIn('src="hardening_utilization.svg"', table_part)
+        self.assertIn('src="hardening_utilization-light.svg"', table_part)
         self.assertIn("ALU$top", details_part)
 
-        _, root = parse_svg_file(os.path.join(svg_dir, "hardening_utilization.svg"))
+        _, root = parse_svg_file(os.path.join(svg_dir, "hardening_utilization-light.svg"))
+        self.assertEqual(int(root.attrib["width"]), svg_table.BASE_WIDTH)
         texts = svg_all_text(root)
         self.assertIn("top", texts)
         self.assertIn("30,931 \u2192 30,831", texts)
@@ -426,10 +425,10 @@ class TestMetricsDiff(unittest.TestCase):
         out = md.diff_gate_breakdown(
             b, p, title="Post-PnR Gate Breakdown", svg_dir=svg_dir, svg_stem="pnr_gate_breakdown"
         )
-        self.assertIn('src="pnr_gate_breakdown.svg"', out)
-        self.assertIn('src="pnr_gate_breakdown_inserted.svg"', out)
+        self.assertIn('src="pnr_gate_breakdown-light.svg"', out)
+        self.assertIn('src="pnr_gate_breakdown_inserted-light.svg"', out)
 
-        raw_g, root_g = parse_svg_file(os.path.join(svg_dir, "pnr_gate_breakdown.svg"))
+        raw_g, root_g = parse_svg_file(os.path.join(svg_dir, "pnr_gate_breakdown-light.svg"))
         texts_g = svg_all_text(root_g)
         self.assertEqual(int(root_g.attrib["width"]), svg_table.BASE_WIDTH)
         # DFF_X1: only % Area changed (neutral up)
@@ -447,7 +446,7 @@ class TestMetricsDiff(unittest.TestCase):
         self.assertIn("TOTAL (logic)", texts_g)
         self.assertGreater(texts_g.index("TOTAL (logic)"), texts_g.index("OLD_ONLY_X1"))
 
-        _, root_i = parse_svg_file(os.path.join(svg_dir, "pnr_gate_breakdown_inserted.svg"))
+        _, root_i = parse_svg_file(os.path.join(svg_dir, "pnr_gate_breakdown_inserted-light.svg"))
         texts_i = svg_all_text(root_i)
         self.assertEqual(int(root_i.attrib["width"]), svg_table.BASE_WIDTH)
         self.assertIn("CTS buffers", texts_i)
@@ -466,10 +465,10 @@ class TestMetricsDiff(unittest.TestCase):
         out = md.diff_pnr_timing(b, p, svg_dir=svg_dir)
 
         table_part, details_part = out.split("<!-- FULL_REPORT_START -->", 1)
-        self.assertIn('src="pnr_timing.svg"', table_part)
+        self.assertIn('src="pnr_timing-light.svg"', table_part)
         self.assertIn("Clock period (clk)", details_part)
 
-        _, root = parse_svg_file(os.path.join(svg_dir, "pnr_timing.svg"))
+        _, root = parse_svg_file(os.path.join(svg_dir, "pnr_timing-light.svg"))
         self.assertEqual(int(root.attrib["width"]), svg_table.BASE_WIDTH)
         texts = svg_all_text(root)
         self.assertIn("Setup WNS (ns)", texts)
@@ -505,7 +504,8 @@ class TestMetricsDiff(unittest.TestCase):
         out = md.diff_fit_summary(None, p, svg_dir=svg_dir)
         self.assertIn("*No baseline available*", out)
         self.assertIn("<summary>Full report: Fitter Summary</summary>", out)
-        self.assertFalse(os.path.exists(os.path.join(svg_dir, "fitter_summary.svg")))
+        self.assertFalse(os.path.exists(os.path.join(svg_dir, "fitter_summary-light.svg")))
+        self.assertFalse(os.path.exists(os.path.join(svg_dir, "fitter_summary-dark.svg")))
 
     def test_cli_end_to_end_aggregate_and_uniform_fonts_and_legend(self):
         base_de1 = os.path.join(self.tmp, "base_de1")
@@ -529,29 +529,35 @@ class TestMetricsDiff(unittest.TestCase):
         self.assertIn("## \U0001f4ca Synthesis, Hardening & Benchmark Report Summary Diff", text)
         self.assertIn("### `RV32I`", text)
         self.assertIn("#### DE1-SoC Synthesis", text)
-        # Compact SVG legend instead of bulky text legend
+        # Compact <picture> SVG legend (light + dark) instead of bulky text legend
         self.assertNotIn("Legend: \U0001f7e2", text)
-        self.assertIn('src="comparison-svgs/legend.svg"', text)
-        self.assertIn('src="comparison-svgs/RV32I/de1-soc/fitter_summary.svg"', text)
-        self.assertIn('src="comparison-svgs/RV32I/de1-soc/fitter_by_entity.svg"', text)
-        self.assertIn('src="comparison-svgs/RV32I/de1-soc/timing_summary.svg"', text)
+        self.assertIn('srcset="comparison-svgs/legend-dark.svg"', text)
+        self.assertIn('src="comparison-svgs/legend-light.svg"', text)
+        self.assertIn('srcset="comparison-svgs/RV32I/de1-soc/fitter_summary-dark.svg"', text)
+        self.assertIn('src="comparison-svgs/RV32I/de1-soc/fitter_summary-light.svg"', text)
+        self.assertIn('src="comparison-svgs/RV32I/de1-soc/fitter_by_entity-light.svg"', text)
+        self.assertIn('src="comparison-svgs/RV32I/de1-soc/timing_summary-light.svg"', text)
 
-        # Verify every referenced SVG exists, is valid XML, and shares identical font rules
+        # Verify every referenced SVG exists (both light & dark), has exact BASE_WIDTH, and shares font rules
         svg_dir = os.path.join(self.tmp, "comparison-svgs")
-        legend_raw, legend_root = parse_svg_file(os.path.join(svg_dir, "legend.svg"))
-        self.assertEqual(int(legend_root.attrib["width"]), svg_table.BASE_WIDTH)
-        self.assertEqual(int(legend_root.attrib["height"]), int(svg_table.LEGEND_HEIGHT))
-        self.assertIn("Roboto Mono", legend_raw)
+        for suffix, expected_bg in (("light", "#ffffff"), ("dark", "#0d1117")):
+            legend_raw, legend_root = parse_svg_file(os.path.join(svg_dir, f"legend-{suffix}.svg"))
+            self.assertEqual(int(legend_root.attrib["width"]), svg_table.BASE_WIDTH)
+            self.assertEqual(int(legend_root.attrib["height"]), int(svg_table.LEGEND_HEIGHT))
+            self.assertIn("Roboto Mono", legend_raw)
+            self.assertIn(f"--bg: {expected_bg};", legend_raw)
 
-        for rel in (
-            "RV32I/de1-soc/fitter_summary.svg",
-            "RV32I/de1-soc/fitter_by_entity.svg",
-            "RV32I/de1-soc/timing_summary.svg",
-        ):
-            raw, _ = parse_svg_file(os.path.join(svg_dir, rel))
-            self.assertIn(f"font-size: {svg_table.FONT_PRIMARY:g}px;", raw)
-            self.assertIn(f"font-size: {svg_table.FONT_SECONDARY:g}px;", raw)
-            self.assertIn("Roboto Mono", raw)
+            for rel in (
+                f"RV32I/de1-soc/fitter_summary-{suffix}.svg",
+                f"RV32I/de1-soc/fitter_by_entity-{suffix}.svg",
+                f"RV32I/de1-soc/timing_summary-{suffix}.svg",
+            ):
+                raw, root = parse_svg_file(os.path.join(svg_dir, rel))
+                self.assertEqual(int(root.attrib["width"]), svg_table.BASE_WIDTH)
+                self.assertIn(f"font-size: {svg_table.FONT_PRIMARY:g}px;", raw)
+                self.assertIn(f"font-size: {svg_table.FONT_SECONDARY:g}px;", raw)
+                self.assertIn(f"--bg: {expected_bg};", raw)
+                self.assertIn("Roboto Mono", raw)
 
     def test_benchmarks_coremark_embench_and_aggregate(self):
         coremark_base = """\
@@ -613,7 +619,8 @@ GEOMEAN                                                       1.2164  0.8221
         out_b = os.path.join(artifacts, "benchmarks-metrics-diff-RV32I")
         md.main(["benchmarks", "--base-dir", base_b, "--pr-dir", pr_b, "--out-dir", out_b])
 
-        _, cm_root = parse_svg_file(os.path.join(out_b, "coremark.svg"))
+        _, cm_root = parse_svg_file(os.path.join(out_b, "coremark-light.svg"))
+        self.assertEqual(int(cm_root.attrib["width"]), svg_table.BASE_WIDTH)
         cm_texts = svg_all_text(cm_root)
         self.assertIn("100,000 \u2192 95,000", cm_texts)
         self.assertIn("-5,000, -5.00%", cm_texts)
@@ -621,7 +628,11 @@ GEOMEAN                                                       1.2164  0.8221
         self.assertIn("+0.0421, +5.26%", cm_texts)
         self.assertNotIn("Iterations", cm_texts)
 
-        _, em_root = parse_svg_file(os.path.join(out_b, "embench.svg"))
+        _, em_root = parse_svg_file(os.path.join(out_b, "embench-light.svg"))
+        # Wide 8-changed-column Embench table splits into stacked bands at exact BASE_WIDTH
+        self.assertEqual(int(em_root.attrib["width"]), svg_table.BASE_WIDTH)
+        em_clips = list(em_root.iter(f"{SVG_NS}clipPath"))
+        self.assertGreaterEqual(len(em_clips), 2)
         em_texts = svg_all_text(em_root)
         self.assertIn("aha-mont64", em_texts)
         self.assertNotIn("crc32", em_texts)
@@ -635,8 +646,10 @@ GEOMEAN                                                       1.2164  0.8221
         with open(combined, "r", encoding="utf-8") as f:
             agg_text = f.read()
         self.assertIn("#### Benchmarks (CPI / Cycles)", agg_text)
-        self.assertIn('src="bench_comparison-svgs/RV32I/benchmarks/coremark.svg"', agg_text)
-        self.assertIn('src="bench_comparison-svgs/RV32I/benchmarks/embench.svg"', agg_text)
+        self.assertIn('src="bench_comparison-svgs/RV32I/benchmarks/coremark-light.svg"', agg_text)
+        self.assertIn('srcset="bench_comparison-svgs/RV32I/benchmarks/coremark-dark.svg"', agg_text)
+        self.assertIn('src="bench_comparison-svgs/RV32I/benchmarks/embench-light.svg"', agg_text)
+        self.assertIn('srcset="bench_comparison-svgs/RV32I/benchmarks/embench-dark.svg"', agg_text)
 
     def test_ecp5_cli_and_aggregate(self):
         ecp5_summary_base = """\
@@ -730,7 +743,7 @@ Total path delay             :    27.778 ns (110 segments)
         out_e = os.path.join(artifacts, "ecp5-synthesis-metrics-diff-RV32I")
         md.main(["ecp5", "--base-dir", base_e, "--pr-dir", pr_e, "--out-dir", out_e])
 
-        _, s_root = parse_svg_file(os.path.join(out_e, "pnr_summary.svg"))
+        _, s_root = parse_svg_file(os.path.join(out_e, "pnr_summary-light.svg"))
         s_texts = svg_all_text(s_root)
         self.assertIn("LUT4 (TRELLIS_COMB)", s_texts)
         self.assertIn("5,117 \u2192 5,000", s_texts)
@@ -740,13 +753,14 @@ Total path delay             :    27.778 ns (110 segments)
         self.assertIn("CCU2C", s_texts)
         self.assertNotIn("Registers (TRELLIS_FF)", s_texts)
 
-        _, u_root = parse_svg_file(os.path.join(out_e, "pnr_by_entity.svg"))
+        _, u_root = parse_svg_file(os.path.join(out_e, "pnr_by_entity-light.svg"))
+        self.assertEqual(int(u_root.attrib["width"]), svg_table.BASE_WIDTH)
         u_texts = svg_all_text(u_root)
         self.assertIn("top", u_texts)
         self.assertIn("6,824 \u2192 6,707", u_texts)
         self.assertNotIn("top.memory_map", u_texts)
 
-        _, t_root = parse_svg_file(os.path.join(out_e, "timing_summary.svg"))
+        _, t_root = parse_svg_file(os.path.join(out_e, "timing_summary-light.svg"))
         t_texts = svg_all_text(t_root)
         self.assertIn("Achieved Fmax (MHz)", t_texts)
         self.assertIn("33.47 \u2192 36.00", t_texts)
@@ -770,9 +784,10 @@ Total path delay             :    27.778 ns (110 segments)
         with open(combined, "r", encoding="utf-8") as f:
             agg_text = f.read()
         self.assertIn("#### ECP5 Synthesis (LFE5U-25F-7BG256I)", agg_text)
-        self.assertIn('src="ecp5_comparison-svgs/RV32I/ecp5/pnr_summary.svg"', agg_text)
-        self.assertIn('src="ecp5_comparison-svgs/RV32I/ecp5/pnr_by_entity.svg"', agg_text)
-        self.assertIn('src="ecp5_comparison-svgs/RV32I/ecp5/timing_summary.svg"', agg_text)
+        self.assertIn('src="ecp5_comparison-svgs/RV32I/ecp5/pnr_summary-light.svg"', agg_text)
+        self.assertIn('srcset="ecp5_comparison-svgs/RV32I/ecp5/pnr_summary-dark.svg"', agg_text)
+        self.assertIn('src="ecp5_comparison-svgs/RV32I/ecp5/pnr_by_entity-light.svg"', agg_text)
+        self.assertIn('src="ecp5_comparison-svgs/RV32I/ecp5/timing_summary-light.svg"', agg_text)
 
     def test_fitter_local_only_diff_and_custom_image_base_url(self):
         base_csv = """\
@@ -788,13 +803,13 @@ Compilation Hierarchy Node,ALMs needed [=A-B+C],Full Hierarchy Name
         svg_dir = os.path.join(self.tmp, "loc_svgs")
         md.diff_fitter_by_entity(b, p, None, svg_dir=svg_dir)
 
-        _, root = parse_svg_file(os.path.join(svg_dir, "fitter_by_entity.svg"))
+        _, root = parse_svg_file(os.path.join(svg_dir, "fitter_by_entity-light.svg"))
         texts = svg_all_text(root)
         self.assertIn("10.0 \u2192 12.0", texts)
         self.assertIn("+2.0, +20.00% (local)", texts)
         self.assertEqual(svg_triangles(root), [("bad", "up")])
 
-        # Verify aggregate with --image-base-url rewrites legend & table links
+        # Verify aggregate with --image-base-url rewrites legend & table links (both light & dark)
         art = os.path.join(self.tmp, "url_art")
         out_de1 = os.path.join(art, "de1-soc-synthesis-metrics-diff-RV32I")
         self._write("base_u/output_files/utoss-risc-v.fit.summary", FIT_SUMMARY_BASE)
@@ -814,8 +829,10 @@ Compilation Hierarchy Node,ALMs needed [=A-B+C],Full Hierarchy Name
         ])
         with open(out_md, "r", encoding="utf-8") as f:
             txt = f.read()
-        self.assertIn('src="https://example.com/assets/legend.svg"', txt)
-        self.assertIn('src="https://example.com/assets/RV32I/de1-soc/fitter_summary.svg"', txt)
+        self.assertIn('srcset="https://example.com/assets/legend-dark.svg"', txt)
+        self.assertIn('src="https://example.com/assets/legend-light.svg"', txt)
+        self.assertIn('srcset="https://example.com/assets/RV32I/de1-soc/fitter_summary-dark.svg"', txt)
+        self.assertIn('src="https://example.com/assets/RV32I/de1-soc/fitter_summary-light.svg"', txt)
 
     def test_publish_assets_sh_orphan_branch_publish_update_and_cleanup(self):
         script_path = os.path.abspath(
