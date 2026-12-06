@@ -4,7 +4,7 @@ This directory contains the SystemVerilog UVM benches. They are replacing the
 `PyUVM/` flows.
 
 ```
-uvm/
+test/uvm/
 ├── alu/alu_uvm.sv      standalone ALU bench (agent, reference model, scoreboard, coverage)
 ├── common/             reusable full-core components, package core_uvm_pkg
 │   ├── core_uvm_if.sv          signals the benches drive and observe
@@ -70,16 +70,16 @@ core --> trap_monitor --> csr_trap_predictor --------------------> mirror
 
 **Adding or changing a CSR:**
 1. Edit `csr/spec/utoss_csr.yaml`.
-2. Run `python3 uvm/csr/gen/gen_csr.py`.
+2. Run `python3 test/uvm/csr/gen/gen_csr.py`.
 3. Commit the spec and `csr/ral/csr_ral_pkg.sv` together.
 
-`make -C uvm run-csr` (and CI) runs `gen_csr.py --check`. It fails if the
+`make -C test/uvm run-csr` (and CI) runs `gen_csr.py --check`. It fails if the
 generated file is stale, or if the spec's address, reset value or write mask
 disagrees with `src/ext/zicsr/csr_data.sv`.
 
 ### Known RTL bugs
 
-`make -C uvm run-known-bugs` runs tests that expose open RTL bugs. These are
+`make -C test/uvm run-known-bugs` runs tests that expose open RTL bugs. These are
 kept out of `run` (and CI) until the bug is fixed; then the test moves to
 `CSR_TESTS` in the Makefile.
 
@@ -114,24 +114,24 @@ Run these targets inside the devcontainer. For another environment, set
 ## Build and run
 
 ```sh
-make -C uvm run                              # Everything (installs UVM first if needed)
-make -C uvm run-alu                          # Standalone ALU bench
-make -C uvm run-ecall                        # Four full-core ECALL tests; requires Zicsr
-make -C uvm run-csr                          # CSR spec check + CSR tests
-make -C uvm run-known-bugs                   # tests for open RTL bugs (expected to fail)
-make -C uvm run-test TEST=ecall_smoke_test   # One full-core test
-make -C uvm setup                            # Only find or install UVM
+make -C test/uvm run                              # Everything (installs UVM first if needed)
+make -C test/uvm run-alu                          # Standalone ALU bench
+make -C test/uvm run-ecall                        # Four full-core ECALL tests; requires Zicsr
+make -C test/uvm run-csr                          # CSR spec check + CSR tests
+make -C test/uvm run-known-bugs                   # tests for open RTL bugs (expected to fail)
+make -C test/uvm run-test TEST=ecall_smoke_test   # One full-core test
+make -C test/uvm setup                            # Only find or install UVM
 ```
 
 UVM is found automatically:
 1. If `UVM_HOME` is set, it is used.
 2. Otherwise the devcontainer install at `/opt/uvm/1800.2-2020.3.1/src` is used.
 3. Otherwise a per-user install at `~/.local/share/uvm` is used. If that is
-   missing too, `uvm/install_uvm.sh` downloads it on the first build and
+   missing too, `test/uvm/install_uvm.sh` downloads it on the first build and
    checks its SHA-256.
 
 This works on Linux and macOS. The only other requirement is Verilator 5.x.
 
 The default core configuration is `UTOSS_RISCV_CONFIG=RV32IZicsr`. Build
-products are kept separately in `uvm/build/alu/` and `uvm/build/core/`. Each
+products are kept separately in `test/uvm/build/alu/` and `test/uvm/build/core/`. Each
 bench compiles its own UVM library model on its first build.

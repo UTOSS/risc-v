@@ -8,7 +8,7 @@ UVM_RELEASE := 1800.2-2020.3.1
 UVM_LOCAL_ROOT := $(HOME)/.local/share/uvm
 UVM_LOCAL_HOME := $(UVM_LOCAL_ROOT)/$(UVM_RELEASE)/src
 UVM_HOME ?= $(firstword $(wildcard /opt/uvm/$(UVM_RELEASE)/src) $(UVM_LOCAL_HOME))
-REPO_ROOT := $(abspath ..)
+REPO_ROOT := $(abspath ../..)
 BUILD_DIR := build
 ALU_BIN := $(BUILD_DIR)/alu/Valu_uvm_top
 CORE_BIN := $(BUILD_DIR)/core/Vcore_uvm_top
@@ -57,7 +57,7 @@ $(ALU_BIN): Makefile alu/alu_uvm.sv $(REPO_ROOT)/src/modules/ALU_ALUdecoder/ALU.
 
 $(CORE_BIN): Makefile $(CORE_TB_DEPS) $(CORE_SRCS) $(UVM_HOME)/uvm_pkg.sv
 	mkdir -p $(BUILD_DIR)/core
-	$(VERILATOR) $(COMMON_FLAGS) +define+UTOSS_RISCV__ZICSR_ENABLED \
+	$(VERILATOR) $(COMMON_FLAGS) +define+UTOSS_RISCV__ENABLE_ZICSR_EXT \
 		+incdir+common +incdir+ecall +incdir+csr \
 		--top-module core_uvm_top --Mdir $(BUILD_DIR)/core \
 		-o Vcore_uvm_top $(UVM_HOME)/uvm_pkg.sv $(CORE_SRCS) $(CORE_TB_SRCS)
@@ -83,7 +83,7 @@ run-known-bugs: $(CORE_BIN)
 check-csr-spec:
 	python3 csr/gen/gen_csr.py --check
 
-# Run one full-core test: make -C uvm run-test TEST=ecall_smoke_test
+# Run one full-core test: make -C test/uvm run-test TEST=ecall_smoke_test
 run-test: $(CORE_BIN)
 	@test -n "$(TEST)" || { echo 'Set TEST=<uvm test name>'; exit 1; }
 	./$(CORE_BIN) +UVM_TESTNAME=$(TEST)

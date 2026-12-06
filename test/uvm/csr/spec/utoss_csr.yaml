@@ -15,11 +15,11 @@
 #                 WPRI  reserved; reads 0, writes ignored
 #     reset_val, msb, lsb
 #
-# uvm/csr/gen/gen_csr.py turns this file into the UVM register model and
+# test/uvm/csr/gen/gen_csr.py turns this file into the UVM register model and
 # checks it against the RTL (src/ext/zicsr/csr_data.sv). After editing:
 #
-#   python3 uvm/csr/gen/gen_csr.py           # regenerate
-#   python3 uvm/csr/gen/gen_csr.py --check   # what CI runs
+#   python3 test/uvm/csr/gen/gen_csr.py           # regenerate
+#   python3 test/uvm/csr/gen/gen_csr.py --check   # what CI runs
 #
 # The fields describe what the RTL implements today. Where that differs
 # from the privileged spec, the description says so.

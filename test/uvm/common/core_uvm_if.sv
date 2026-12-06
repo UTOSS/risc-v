@@ -22,7 +22,7 @@ interface core_uvm_if(input logic clk);
   logic [31:0] peek_data;
 
   // Read-only view of the CSR executive's slot and mailbox words, for the
-  // passive CSR monitor (see uvm/csr/csr_executive.svh for the layout).
+  // passive CSR monitor (see test/uvm/csr/csr_executive.svh for the layout).
   logic [31:0] csr_slot;
   logic [31:0] csr_mbox_cmd;
   logic [31:0] csr_mbox_wdata;

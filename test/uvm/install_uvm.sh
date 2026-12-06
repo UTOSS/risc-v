@@ -39,4 +39,4 @@ fi
 tar -xzf "${tmp_dir}/${archive}" -C "${install_root}"
 test -f "${destination}/src/uvm_pkg.sv"
 printf 'Installed UVM source at %s/src\n' "${destination}"
-printf 'Run with: UVM_HOME=%s/src make -C uvm run\n' "${destination}"
+printf 'Run with: UVM_HOME=%s/src make -C test/uvm run\n' "${destination}"
