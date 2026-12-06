@@ -25,7 +25,14 @@ else
     exit 1
 fi
 
-printf '%s  %s\n' "${sha256}" "${tmp_dir}/${archive}" | sha256sum --check --status || {
+# Compare hashes directly: the sha256sum flags differ between GNU (Linux) and
+# BSD (macOS), and some macOS installs have only shasum.
+if command -v shasum >/dev/null 2>&1; then
+    actual=$(shasum -a 256 "${tmp_dir}/${archive}" | cut -d ' ' -f 1)
+else
+    actual=$(sha256sum "${tmp_dir}/${archive}" | cut -d ' ' -f 1)
+fi
+[ "${actual}" = "${sha256}" ] || {
     echo 'UVM archive SHA-256 verification failed.' >&2
     exit 1
 }

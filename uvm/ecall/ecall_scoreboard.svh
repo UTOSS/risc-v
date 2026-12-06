@@ -1,0 +1,75 @@
+// Compares the observed register writes, stores and trap events against the
+// streams the program item expects, in order.
+
+class ecall_scoreboard extends uvm_scoreboard;
+  `uvm_component_utils(ecall_scoreboard)
+  uvm_tlm_analysis_fifo #(core_program_item) program_fifo;
+  uvm_tlm_analysis_fifo #(register_write_t) writes_fifo;
+  uvm_tlm_analysis_fifo #(memory_write_t) stores_fifo;
+  uvm_tlm_analysis_fifo #(trap_event_t) traps_fifo;
+  virtual core_uvm_if vif;
+
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+
+  function void build_phase(uvm_phase phase);
+    super.build_phase(phase);
+    program_fifo = new("program", this);
+    writes_fifo = new("writes", this);
+    stores_fifo = new("stores", this);
+    traps_fifo = new("traps", this);
+    if (!uvm_config_db#(virtual core_uvm_if)::get(this, "", "core_vif", vif))
+      `uvm_fatal("NOVIF", "core_uvm_if was not configured")
+  endfunction
+
+  function void check_phase(uvm_phase phase);
+    core_program_item program_item;
+    core_program_item extra_program;
+    register_write_t wr;
+    memory_write_t store;
+    trap_event_t trap;
+    int write_index = 0;
+    int store_count = 0;
+    int trap_index = 0;
+
+    if (!program_fifo.try_get(program_item))
+      `uvm_fatal("NO_PROGRAM", "program driver did not publish a program")
+    if (program_fifo.try_get(extra_program))
+      `uvm_fatal("PROGRAM_COUNT", "expected exactly one program")
+    if (!program_item.completed)
+      `uvm_error("TIMEOUT", $sformatf("completion timeout after %0d cycles; handler=%08h", program_item.elapsed_cycles, program_item.handler))
+
+    while (writes_fifo.try_get(wr)) begin
+      if (write_index >= program_item.expected_write_count)
+        `uvm_error("EXTRA_WRITE", $sformatf("unexpected register write x%0d=%08h", wr.rd, wr.data))
+      else if (wr !== program_item.expected_writes[write_index])
+        `uvm_error("WRITE_MISMATCH", $sformatf("write %0d expected %p got %p", write_index, program_item.expected_writes[write_index], wr))
+      write_index++;
+    end
+    if (write_index != program_item.expected_write_count)
+      `uvm_error("MISSING_WRITE", $sformatf("expected %0d register writes, observed %0d", program_item.expected_write_count, write_index))
+
+    while (stores_fifo.try_get(store)) begin
+      store_count++;
+      `uvm_error("STORE", $sformatf("unexpected store address=%08h mask=%x data=%08h", store.address, store.mask, store.data))
+    end
+
+    while (traps_fifo.try_get(trap)) begin
+      if (trap_index >= program_item.expected_trap_count)
+        `uvm_error("EXTRA_TRAP", $sformatf("unexpected trap event %p", trap))
+      else if (trap !== program_item.expected_traps[trap_index])
+        `uvm_error("TRAP_MISMATCH", $sformatf("trap %0d expected %p got %p", trap_index, program_item.expected_traps[trap_index], trap))
+      trap_index++;
+    end
+    if (trap_index != program_item.expected_trap_count)
+      `uvm_error("MISSING_TRAP", $sformatf("expected %0d trap events, observed %0d", program_item.expected_trap_count, trap_index))
+
+    if (vif.sentinel !== 32'ha5a5_5a5a)
+      `uvm_error("SENTINEL", $sformatf("wrong-path store changed sentinel to %08h", vif.sentinel))
+
+    if (uvm_report_server::get_server().get_severity_count(UVM_ERROR) != 0)
+      $fatal(1, "ECALL scoreboard failed; see UVM errors above");
+    `uvm_info("ECALL_PASS", "program results, trap events, flush side effects and completion match", UVM_LOW)
+  endfunction
+endclass

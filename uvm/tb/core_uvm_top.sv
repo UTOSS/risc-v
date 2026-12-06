@@ -1,0 +1,54 @@
+`timescale 1ns/1ps
+
+// Top module for every full-core UVM bench. It instantiates the `top`
+// simulation wrapper, connects core_uvm_if to internal signals, and performs
+// the testbench's direct writes into memory and the register file.
+// Select a test with +UVM_TESTNAME=<name>.
+module core_uvm_top;
+  import uvm_pkg::*;
+  import core_uvm_pkg::*;
+  import ecall_uvm_pkg::*;   // registers the ECALL tests with the factory
+
+  logic clk = 1'b0;
+  always #5ns clk = ~clk;
+
+  core_uvm_if core_bus(clk);
+  top core_dut (.clk(clk), .reset(core_bus.reset));
+
+  // Register-file write port
+  assign core_bus.reg_write = core_dut.core.u_decode_stage.RegFile.regWrite;
+  assign core_bus.reg_addr = core_dut.core.u_decode_stage.RegFile.Addr3;
+  assign core_bus.reg_data = core_dut.core.u_decode_stage.RegFile.dataIn;
+
+  // Data-memory write port
+  assign core_bus.dmem_address = core_dut.d_bus.address;
+  assign core_bus.dmem_write_enable = core_dut.d_bus.write_enable;
+  assign core_bus.dmem_write_data = core_dut.d_bus.write_data;
+
+  // Trap-related CSR hardware ports and PC redirect
+  assign core_bus.mepc_write_enable = core_dut.core.mepc_hw_request.write_enable;
+  assign core_bus.mepc_write_data = core_dut.core.mepc_hw_request.write_data;
+  assign core_bus.mcause_write_enable = core_dut.core.mcause_hw_request.write_enable;
+  assign core_bus.mcause_write_data = core_dut.core.mcause_hw_request.write_data;
+  assign core_bus.pc_src = core_dut.core.u_execute_stage.pc_src;
+  assign core_bus.mtvec_read_data = core_dut.core.mtvec_hw_request.read_data;
+  assign core_bus.pc_next = core_dut.core.u_fetch_stage.pc_next;
+
+  assign core_bus.sentinel = core_dut.u_memory.M['h300 / 4];
+
+  // Direct writes into memory and the register file, requested by the driver
+  always @(negedge clk) begin
+    if (core_bus.mem_load)
+      for (int i = 0; i < 1024; i++) core_dut.u_memory.M[i] = core_bus.mem_words[i];
+    if (core_bus.rf_load)
+      for (int i = 1; i < 32; i++) core_dut.core.u_decode_stage.RegFile.RFMem[i] = core_bus.rf_seed[i];
+  end
+
+  initial begin
+    core_bus.reset = 1'b1;
+    core_bus.mem_load = 1'b0;
+    core_bus.rf_load = 1'b0;
+    uvm_config_db#(virtual core_uvm_if)::set(null, "*", "core_vif", core_bus);
+    run_test();
+  end
+endmodule

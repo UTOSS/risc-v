@@ -1,0 +1,36 @@
+`timescale 1ns/1ps
+
+// Signals the full-core UVM benches drive into, and sample from, the `top`
+// simulation wrapper. core_uvm_top connects every observed signal by
+// hierarchical reference, so this file is the only place the testbench
+// lists what it can see inside the core.
+interface core_uvm_if(input logic clk);
+  // Driven by the testbench
+  logic reset;
+  logic mem_load;                 // copy mem_words into memory at the next negedge
+  logic rf_load;                  // copy rf_seed into the register file at the next negedge
+  logic [31:0] mem_words [0:1023];
+  logic [31:0] rf_seed [0:31];
+
+  // Register-file write port
+  logic reg_write;
+  logic [4:0] reg_addr;
+  logic [31:0] reg_data;
+
+  // Data-memory write port
+  logic [31:0] dmem_address;
+  logic [3:0] dmem_write_enable;
+  logic [31:0] dmem_write_data;
+
+  // Trap-related CSR hardware ports and PC redirect
+  logic mepc_write_enable;
+  logic [31:0] mepc_write_data;
+  logic mcause_write_enable;
+  logic [31:0] mcause_write_data;
+  logic [1:0] pc_src;
+  logic [31:0] mtvec_read_data;
+  logic [31:0] pc_next;
+
+  // Memory word at 0x300, used to detect stores on a squashed (wrong) path
+  logic [31:0] sentinel;
+endinterface
