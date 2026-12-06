@@ -517,9 +517,24 @@ class TestMetricsDiff(unittest.TestCase):
         self._write("base_de1/metrics/fitter_utilization.csv", FITTER_CSV_BASE)
         self._write("pr_de1/metrics/fitter_utilization.csv", FITTER_CSV_PR)
 
+        base_h = os.path.join(self.tmp, "base_h")
+        pr_h = os.path.join(self.tmp, "pr_h")
+        self._write("base_h/metrics/synthesis_utilization.csv", SYNTH_UTIL_BASE)
+        self._write("pr_h/metrics/synthesis_utilization.csv", SYNTH_UTIL_PR)
+        self._write("base_h/metrics/gate_breakdown.txt", PNR_GATES_BASE)
+        self._write("pr_h/metrics/gate_breakdown.txt", PNR_GATES_PR)
+        self._write("base_h/metrics/pnr_utilization.csv", SYNTH_UTIL_BASE)
+        self._write("pr_h/metrics/pnr_utilization.csv", SYNTH_UTIL_PR)
+        self._write("base_h/metrics/pnr_gate_breakdown.txt", PNR_GATES_BASE)
+        self._write("pr_h/metrics/pnr_gate_breakdown.txt", PNR_GATES_PR)
+        self._write("base_h/metrics/pnr_timing.txt", PNR_TIMING_BASE)
+        self._write("pr_h/metrics/pnr_timing.txt", PNR_TIMING_PR)
+
         artifacts = os.path.join(self.tmp, "artifacts")
         out_de1 = os.path.join(artifacts, "de1-soc-synthesis-metrics-diff-RV32I")
+        out_h = os.path.join(artifacts, "hardening-metrics-diff-RV32I")
         md.main(["de1-soc", "--base-dir", base_de1, "--pr-dir", pr_de1, "--out-dir", out_de1])
+        md.main(["hardening", "--base-dir", base_h, "--pr-dir", pr_h, "--out-dir", out_h])
 
         combined = os.path.join(self.tmp, "comparison.md")
         md.main(["aggregate", "--artifacts-dir", artifacts, "--output", combined])
@@ -527,8 +542,21 @@ class TestMetricsDiff(unittest.TestCase):
         with open(combined, "r", encoding="utf-8") as f:
             text = f.read()
         self.assertIn("## \U0001f4ca Synthesis, Hardening & Benchmark Report Summary Diff", text)
-        self.assertIn("### `RV32I`", text)
+        # Config section is collapsible and uncollapsed by default
+        self.assertIn("<details open>\n<summary><h3><code>RV32I</code></h3></summary>", text)
         self.assertIn("#### DE1-SoC Synthesis", text)
+        # DE1-SoC: Fitter Summary & Timing expanded, Fitter Resource Utilization by Entity collapsed
+        self.assertIn("##### Fitter Summary", text)
+        self.assertIn("<details>\n<summary><h5>Fitter Resource Utilization by Entity</h5></summary>", text)
+        self.assertIn("##### Timing Analysis Summary", text)
+        # Nangate45 Hardening: Utilization expanded, Gate Breakdown collapsed
+        self.assertIn("#### Nangate45 Hardening", text)
+        self.assertIn("##### Utilization by Entity", text)
+        # Nangate45 PnR: Timing expanded, Utilization by Hierarchy & Gate Breakdown collapsed
+        self.assertIn("#### Nangate45 Place & Route (OpenROAD)", text)
+        self.assertIn("##### Timing, Area & Power (OpenSTA)", text)
+        self.assertIn("<details>\n<summary><h5>Utilization by Hierarchy</h5></summary>", text)
+        self.assertEqual(text.count("<details>\n<summary><h5>Gate Breakdown</h5></summary>"), 2)
         # Compact <picture> SVG legend (light + dark) instead of bulky text legend
         self.assertNotIn("Legend: \U0001f7e2", text)
         self.assertIn('srcset="comparison-svgs/legend-dark.svg"', text)
@@ -784,6 +812,10 @@ Total path delay             :    27.778 ns (110 segments)
         with open(combined, "r", encoding="utf-8") as f:
             agg_text = f.read()
         self.assertIn("#### ECP5 Synthesis (LFE5U-25F-7BG256I)", agg_text)
+        # ECP5 subsections all remain expanded (unchanged)
+        self.assertIn("##### PnR Summary", agg_text)
+        self.assertIn("##### Utilization by Entity", agg_text)
+        self.assertIn("##### Timing Summary", agg_text)
         self.assertIn('src="ecp5_comparison-svgs/RV32I/ecp5/pnr_summary-light.svg"', agg_text)
         self.assertIn('srcset="ecp5_comparison-svgs/RV32I/ecp5/pnr_summary-dark.svg"', agg_text)
         self.assertIn('src="ecp5_comparison-svgs/RV32I/ecp5/pnr_by_entity-light.svg"', agg_text)

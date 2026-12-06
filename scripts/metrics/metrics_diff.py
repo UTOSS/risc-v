@@ -1771,6 +1771,21 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
         "",
     ]
 
+    def append_subsection(heading: str, content: str, *, collapsed: bool = False) -> None:
+        if collapsed:
+            lines.append("<details>")
+            lines.append(f"<summary><h5>{heading}</h5></summary>")
+            lines.append("")
+            lines.append(content)
+            lines.append("")
+            lines.append("</details>")
+            lines.append("")
+        else:
+            lines.append(f"##### {heading}")
+            lines.append("")
+            lines.append(content)
+            lines.append("")
+
     if not sorted_configs:
         lines.append("*No metrics diff artifacts found*")
         lines.append("")
@@ -1779,114 +1794,113 @@ def cmd_aggregate(args: argparse.Namespace) -> None:
             if idx > 0:
                 lines.append("---")
                 lines.append("")
-            lines.append(f"### `{config}`")
+            lines.append("<details open>")
+            lines.append(f"<summary><h3><code>{config}</code></h3></summary>")
             lines.append("")
 
             de1_dir = os.path.join(artifacts_dir, f"de1-soc-synthesis-metrics-diff-{config}")
             if os.path.isdir(de1_dir):
                 lines.append("#### DE1-SoC Synthesis")
                 lines.append("")
-                for heading, fname in (
-                    ("Fitter Summary", "fitter_summary.md"),
-                    ("Fitter Resource Utilization by Entity", "fitter_by_entity.md"),
-                    ("Timing Analysis Summary", "timing_summary.md"),
+                for heading, fname, collapsed in (
+                    ("Fitter Summary", "fitter_summary.md", False),
+                    ("Fitter Resource Utilization by Entity", "fitter_by_entity.md", True),
+                    ("Timing Analysis Summary", "timing_summary.md", False),
                 ):
-                    lines.append(f"##### {heading}")
-                    lines.append("")
-                    lines.append(
+                    append_subsection(
+                        heading,
                         read_and_relocate_md(
                             os.path.join(de1_dir, fname),
                             de1_dir,
                             svg_dir,
                             f"{config}/de1-soc",
                             svg_link_prefix,
-                        )
+                        ),
+                        collapsed=collapsed,
                     )
-                    lines.append("")
 
             ecp5_dir = os.path.join(artifacts_dir, f"ecp5-synthesis-metrics-diff-{config}")
             if os.path.isdir(ecp5_dir):
                 lines.append("#### ECP5 Synthesis (LFE5U-25F-7BG256I)")
                 lines.append("")
-                for heading, fname in (
-                    ("PnR Summary", "pnr_summary.md"),
-                    ("Utilization by Entity", "pnr_by_entity.md"),
-                    ("Timing Summary", "timing_summary.md"),
+                for heading, fname, collapsed in (
+                    ("PnR Summary", "pnr_summary.md", False),
+                    ("Utilization by Entity", "pnr_by_entity.md", False),
+                    ("Timing Summary", "timing_summary.md", False),
                 ):
-                    lines.append(f"##### {heading}")
-                    lines.append("")
-                    lines.append(
+                    append_subsection(
+                        heading,
                         read_and_relocate_md(
                             os.path.join(ecp5_dir, fname),
                             ecp5_dir,
                             svg_dir,
                             f"{config}/ecp5",
                             svg_link_prefix,
-                        )
+                        ),
+                        collapsed=collapsed,
                     )
-                    lines.append("")
 
             harden_dir = os.path.join(artifacts_dir, f"hardening-metrics-diff-{config}")
             if os.path.isdir(harden_dir):
                 lines.append("#### Nangate45 Hardening")
                 lines.append("")
-                for heading, fname in (
-                    ("Utilization by Entity", "hardening_utilization.md"),
-                    ("Gate Breakdown", "hardening_gate_breakdown.md"),
+                for heading, fname, collapsed in (
+                    ("Utilization by Entity", "hardening_utilization.md", False),
+                    ("Gate Breakdown", "hardening_gate_breakdown.md", True),
                 ):
-                    lines.append(f"##### {heading}")
-                    lines.append("")
-                    lines.append(
+                    append_subsection(
+                        heading,
                         read_and_relocate_md(
                             os.path.join(harden_dir, fname),
                             harden_dir,
                             svg_dir,
                             f"{config}/hardening",
                             svg_link_prefix,
-                        )
+                        ),
+                        collapsed=collapsed,
                     )
-                    lines.append("")
 
                 lines.append("#### Nangate45 Place & Route (OpenROAD)")
                 lines.append("")
-                for heading, fname in (
-                    ("Timing, Area & Power (OpenSTA)", "pnr_timing.md"),
-                    ("Utilization by Hierarchy", "pnr_utilization.md"),
-                    ("Gate Breakdown", "pnr_gate_breakdown.md"),
+                for heading, fname, collapsed in (
+                    ("Timing, Area & Power (OpenSTA)", "pnr_timing.md", False),
+                    ("Utilization by Hierarchy", "pnr_utilization.md", True),
+                    ("Gate Breakdown", "pnr_gate_breakdown.md", True),
                 ):
-                    lines.append(f"##### {heading}")
-                    lines.append("")
-                    lines.append(
+                    append_subsection(
+                        heading,
                         read_and_relocate_md(
                             os.path.join(harden_dir, fname),
                             harden_dir,
                             svg_dir,
                             f"{config}/hardening",
                             svg_link_prefix,
-                        )
+                        ),
+                        collapsed=collapsed,
                     )
-                    lines.append("")
 
             bench_dir = os.path.join(artifacts_dir, f"benchmarks-metrics-diff-{config}")
             if os.path.isdir(bench_dir):
                 lines.append("#### Benchmarks (CPI / Cycles)")
                 lines.append("")
-                for heading, fname in (
-                    ("CoreMark", "coremark.md"),
-                    ("Embench-IoT", "embench.md"),
+                for heading, fname, collapsed in (
+                    ("CoreMark", "coremark.md", False),
+                    ("Embench-IoT", "embench.md", False),
                 ):
-                    lines.append(f"##### {heading}")
-                    lines.append("")
-                    lines.append(
+                    append_subsection(
+                        heading,
                         read_and_relocate_md(
                             os.path.join(bench_dir, fname),
                             bench_dir,
                             svg_dir,
                             f"{config}/benchmarks",
                             svg_link_prefix,
-                        )
+                        ),
+                        collapsed=collapsed,
                     )
-                    lines.append("")
+
+            lines.append("</details>")
+            lines.append("")
 
     lines.append("---")
     lines.append(
