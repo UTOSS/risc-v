@@ -50,7 +50,6 @@ module fetch_stage
 `endif
 
   addr_t pc_prev;
-  addr_t pc_prev_plus_4;
   addr_t pc_cur;
   addr_t pc_next;
 
@@ -69,9 +68,6 @@ module fetch_stage
 
   always_ff @ (posedge clk)
     if (!stall_f) pc_prev <= reset ? BOOT_ADDR : pc_cur;
-
-  always_ff @ (posedge clk)
-    if (!stall_f) pc_prev_plus_4 <= reset ? (BOOT_ADDR + 32'h4) : (pc_cur + 32'h4);
 
   // With synchronous instruction memory, one in-flight instruction can arrive after stall_f rises.
   // Keep a one-entry skid copy so decode can consume it once the stall is released;
@@ -96,7 +92,7 @@ module fetch_stage
 
   assign if_to_id.instruction = stalled_instr_valid ? stalled_instr : imem__data;
   assign if_to_id.pc_cur      = pc_prev;
-  assign if_to_id.pc_plus_4   = pc_prev_plus_4;
+  assign if_to_id.pc_plus_4   = pc_prev + 32'h4; // TODO: revisit
 
   // TODO: probably can just get rid of those altogether
   wire unused = &{ex_to_if.pc_old, ex_to_if.imm_ext};
