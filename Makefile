@@ -82,9 +82,9 @@ TB_DEFINES := -DTESTBENCH
 SRCS := $(sort $(shell find $(SRC_DIR) -not -path "*/build/*" \( -name "*.sv" -o -name "*.v" \))) \
         $(sort $(shell find $(ENVS_DIR)/$(ENV) -not -path "*/out/*" -not -path "*/build/*" \( -name "*.sv" -o -name "*.v" \)))
 
-TB_SRCS := $(wildcard $(TB_DIR)/*_tb.sv)
+TB_SRCS := $(sort $(shell find $(TB_DIR) -not -path "*/out/*" -not -path "*/build/*" -not -path "*/vcd/*" -name "*_tb.sv"))
 TB_UTILS := $(TB_DIR)/utils.svh
-TB_BINS := $(patsubst $(TB_DIR)/%_tb.sv, $(TB_OUT_DIR)/%_tb_sim, $(TB_SRCS))
+TB_BINS := $(patsubst %.sv, $(TB_OUT_DIR)/%_sim, $(notdir $(TB_SRCS)))
 TB_VCD_BASE_PATH := $(TB_DIR)/vcd
 
 # ===========================
@@ -147,8 +147,10 @@ run_tb: build_tb
 		echo "\033[32mAll testbenches passed!\033[0m"; \
 	fi
 
+vpath %_tb.sv $(sort $(dir $(TB_SRCS)))
+
 # Pattern rule for building individual testbenches
-$(TB_OUT_DIR)/%_tb_sim: $(TB_DIR)/%_tb.sv $(TB_UTILS) $(SRCS)
+$(TB_OUT_DIR)/%_tb_sim: %_tb.sv $(TB_UTILS) $(SRCS)
 	@mkdir -p $(TB_OUT_DIR)
 	@mkdir -p $(TB_BUILD_DIR)/$(basename $(notdir $@))
 	$(VERILATOR) $(VERILATOR_FLAGS) $(TB_DEFINES) \
