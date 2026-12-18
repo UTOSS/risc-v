@@ -14,7 +14,7 @@ import shutil
 import sys
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import svg_table
 from svg_table import DiffCell, TableData, TableRow
@@ -221,12 +221,8 @@ def render_tables_to_blocks(
     return blocks
 
 
-def render_full_report_details(title: str, raw_path: Optional[str]) -> str:
-    if not raw_path or not os.path.isfile(raw_path):
-        return ""
-    with open(raw_path, "r", encoding="utf-8", errors="replace") as f:
-        raw_lines = [line.rstrip() for line in f.read().splitlines()]
-    raw_text = "\n".join(raw_lines).strip("\n")
+def render_full_report_text_details(title: str, raw_text: str) -> str:
+    raw_text = raw_text.strip("\n")
     if not raw_text:
         return ""
     return (
@@ -241,6 +237,106 @@ def render_full_report_details(title: str, raw_path: Optional[str]) -> str:
     )
 
 
+def render_full_report_details(title: str, raw_path: Optional[str]) -> str:
+    if not raw_path or not os.path.isfile(raw_path):
+        return ""
+    with open(raw_path, "r", encoding="utf-8", errors="replace") as f:
+        raw_lines = [line.rstrip() for line in f.read().splitlines()]
+    return render_full_report_text_details(title, "\n".join(raw_lines))
+
+
+_SEED_DIR_RE = re.compile(r"^(?:.*-)?seed-(\d+)$")
+
+SeedPathsInput = Union[None, str, Sequence[Union[str, Tuple[str, str]]]]
+
+
+def resolve_report_paths(
+    report_dir: Optional[str], relpath: str
+) -> List[Tuple[str, str]]:
+    """Discover one or more (seed_label, file_path) pairs under report_dir.
+
+    Supports both multi-seed layout (`<dir>/seed-1/<relpath>`, ...) and
+    single-run flat layout (`<dir>/<relpath>`). Returns paths sorted numerically
+    by seed number.
+    """
+    if not report_dir or not os.path.isdir(report_dir):
+        return []
+
+    seeded: List[Tuple[int, str, str]] = []
+    for entry in os.listdir(report_dir):
+        full = os.path.join(report_dir, entry)
+        if not os.path.isdir(full):
+            continue
+        m = _SEED_DIR_RE.match(entry)
+        if not m:
+            continue
+        candidate = os.path.join(full, relpath)
+        if os.path.isfile(candidate):
+            seed_num = int(m.group(1))
+            seeded.append((seed_num, f"seed-{seed_num}", candidate))
+
+    if seeded:
+        seeded.sort(key=lambda item: item[0])
+        return [(label, path) for _, label, path in seeded]
+
+    flat = os.path.join(report_dir, relpath)
+    if os.path.isfile(flat):
+        return [("seed-1", flat)]
+
+    return []
+
+
+def _normalize_seed_paths(paths_input: SeedPathsInput) -> List[Tuple[str, str]]:
+    if not paths_input:
+        return []
+    if isinstance(paths_input, str):
+        return [("seed-1", paths_input)] if os.path.isfile(paths_input) else []
+    out: List[Tuple[str, str]] = []
+    for idx, item in enumerate(paths_input, start=1):
+        if isinstance(item, tuple):
+            label, path = item
+        else:
+            label, path = f"seed-{idx}", item
+        if path and os.path.isfile(path):
+            out.append((label, path))
+    return out
+
+
+def format_seed_note(base_count: int, pr_count: int) -> str:
+    """Return a short italic note when comparing multi-seed averages, else ''."""
+    if base_count <= 1 and pr_count <= 1:
+        return ""
+    if base_count == 0:
+        return f"*Averaged across {pr_count} seeds*" if pr_count > 1 else ""
+    if base_count == pr_count:
+        return f"*Averaged across {pr_count} seeds*"
+    b_lbl = f"{base_count} seed" if base_count == 1 else f"{base_count} seeds"
+    p_lbl = f"{pr_count} seed" if pr_count == 1 else f"{pr_count} seeds"
+    return f"*Averaged across seeds (base: {b_lbl}, PR: {p_lbl})*"
+
+
+def format_fixed_table(headers: List[str], rows: List[List[str]], left_cols: Tuple[int, ...] = (0,)) -> str:
+    """Format a clean fixed-width ASCII table for full-report details blocks."""
+    widths = [len(h) for h in headers]
+    for r in rows:
+        for i, cell in enumerate(r):
+            if i < len(widths):
+                widths[i] = max(widths[i], len(cell))
+    left_set = set(left_cols)
+
+    def _fmt_row(cells: List[str]) -> str:
+        parts = []
+        for i, cell in enumerate(cells):
+            w = widths[i]
+            parts.append(f"{cell:<{w}}" if i in left_set else f"{cell:>{w}}")
+        return " | ".join(parts)
+
+    sep = "-+-".join("-" * w for w in widths)
+    lines = [_fmt_row(headers), sep]
+    lines.extend(_fmt_row(r) for r in rows)
+    return "\n".join(lines)
+
+
 def render_section_output(
     body_blocks: List[str],
     title: str,
@@ -248,17 +344,24 @@ def render_section_output(
     *,
     has_baseline: bool,
     has_pr: bool,
+    seed_note: str = "",
+    full_report_text: Optional[str] = None,
 ) -> str:
     if not has_pr:
         return "*Report not generated*\n"
     parts: List[str] = []
+    if seed_note:
+        parts.append(seed_note)
     if not has_baseline:
         parts.append("*No baseline available*")
     elif not body_blocks:
         parts.append("*No changes detected*")
     else:
         parts.extend(body_blocks)
-    details = render_full_report_details(title, raw_pr_path)
+    if full_report_text is not None:
+        details = render_full_report_text_details(title, full_report_text)
+    else:
+        details = render_full_report_details(title, raw_pr_path)
     out = "\n\n".join(parts) + "\n"
     if details:
         out += details
@@ -384,20 +487,70 @@ def parse_fit_summary(path: str) -> "OrderedDict[str, Tuple[float, int]]":
     return metrics
 
 
+def average_fit_summary(
+    seed_paths: List[Tuple[str, str]],
+) -> Tuple[
+    "OrderedDict[str, Tuple[float, int]]",
+    List[Tuple[str, "OrderedDict[str, Tuple[float, int]]"]],
+]:
+    parsed: List[Tuple[str, "OrderedDict[str, Tuple[float, int]]"]] = [
+        (lbl, parse_fit_summary(p)) for lbl, p in seed_paths
+    ]
+    n = len(parsed)
+    all_keys = list(OrderedDict.fromkeys(k for _, m in parsed for k in m.keys()))
+    avg: "OrderedDict[str, Tuple[float, int]]" = OrderedDict()
+    for k in all_keys:
+        vals = [m[k][0] if k in m else 0.0 for _, m in parsed]
+        dec = max((m[k][1] for _, m in parsed if k in m), default=0)
+        avg[k] = (sum(vals) / n, dec)
+    return avg, parsed
+
+
+def _format_fit_summary_multi_report(
+    avg_m: "OrderedDict[str, Tuple[float, int]]",
+    parsed: List[Tuple[str, "OrderedDict[str, Tuple[float, int]]"]],
+) -> str:
+    seed_labels = [lbl for lbl, _ in parsed]
+    headers = ["Metric", "Mean", "Min", "Max"] + seed_labels
+    rows: List[List[str]] = []
+    for k, (mean_val, base_dec) in avg_m.items():
+        mean_dec = max(base_dec, 1)
+        seed_vals = [m[k][0] if k in m else 0.0 for _, m in parsed]
+        row = [
+            k,
+            format_num(mean_val, mean_dec),
+            format_num(min(seed_vals), base_dec),
+            format_num(max(seed_vals), base_dec),
+        ] + [format_num(v, base_dec) for v in seed_vals]
+        rows.append(row)
+    return (
+        f"PR Fitter Summary across {len(parsed)} seeds:\n\n"
+        + format_fixed_table(headers, rows, left_cols=(0,))
+    )
+
+
 def diff_fit_summary(
-    base_path: Optional[str],
-    pr_path: Optional[str],
+    base_path: SeedPathsInput,
+    pr_path: SeedPathsInput,
     *,
     svg_dir: Optional[str] = None,
     svg_stem: str = "fitter_summary",
 ) -> str:
-    has_pr = bool(pr_path and os.path.isfile(pr_path))
-    has_base = bool(base_path and os.path.isfile(base_path))
+    base_list = _normalize_seed_paths(base_path)
+    pr_list = _normalize_seed_paths(pr_path)
+    has_pr = bool(pr_list)
+    has_base = bool(base_list)
+    multi_seed = len(base_list) > 1 or len(pr_list) > 1
     tables: List[Tuple[str, TableData]] = []
+    full_report_text: Optional[str] = None
+
+    if has_pr:
+        pr_m, pr_parsed = average_fit_summary(pr_list)
+        if len(pr_list) > 1:
+            full_report_text = _format_fit_summary_multi_report(pr_m, pr_parsed)
 
     if has_pr and has_base:
-        base_m = parse_fit_summary(base_path)
-        pr_m = parse_fit_summary(pr_path)
+        base_m, _ = average_fit_summary(base_list)
         all_keys = list(OrderedDict.fromkeys(list(pr_m.keys()) + list(base_m.keys())))
         rows: List[TableRow] = []
         for k in all_keys:
@@ -407,7 +560,7 @@ def diff_fit_summary(
             is_removed = in_base and not in_pr
             b_val, b_dec = base_m.get(k, (None, 0))
             p_val, p_dec = pr_m.get(k, (None, 0))
-            dec = max(b_dec, p_dec)
+            dec = max(b_dec, p_dec, 1 if multi_seed else 0)
             cell = make_diff_cell(
                 b_val,
                 p_val,
@@ -441,8 +594,15 @@ def diff_fit_summary(
             )
 
     blocks = render_tables_to_blocks(tables, svg_dir)
+    raw_pr = pr_list[0][1] if len(pr_list) == 1 else None
     return render_section_output(
-        blocks, "Fitter Summary", pr_path, has_baseline=has_base, has_pr=has_pr
+        blocks,
+        "Fitter Summary",
+        raw_pr,
+        has_baseline=has_base,
+        has_pr=has_pr,
+        seed_note=format_seed_note(len(base_list), len(pr_list)),
+        full_report_text=full_report_text,
     )
 
 
@@ -526,27 +686,111 @@ def format_quartus_hierarchy(full_name: str) -> str:
     return " / ".join(parts) if parts else full_name
 
 
+def average_fitter_utilization(
+    seed_paths: List[Tuple[str, str]],
+) -> Tuple[List[ColSpec], "OrderedDict[str, Dict[str, Tuple[float, Optional[float]]]]"]:
+    parsed = [parse_fitter_utilization_csv(p) for _, p in seed_paths]
+    n = len(parsed)
+    spec_map: "OrderedDict[str, ColSpec]" = OrderedDict()
+    for specs, _ in parsed:
+        for s in specs:
+            spec_map.setdefault(s.key, s)
+    col_specs = list(spec_map.values())
+
+    all_keys = list(OrderedDict.fromkeys(k for _, rows in parsed for k in rows.keys()))
+    avg_rows: "OrderedDict[str, Dict[str, Tuple[float, Optional[float]]]]" = OrderedDict()
+    for k in all_keys:
+        vals: Dict[str, Tuple[float, Optional[float]]] = {}
+        for spec in col_specs:
+            cums = [
+                rows[k][spec.key][0] if (k in rows and spec.key in rows[k]) else 0.0
+                for _, rows in parsed
+            ]
+            has_loc = any(
+                k in rows and spec.key in rows[k] and rows[k][spec.key][1] is not None
+                for _, rows in parsed
+            )
+            if has_loc:
+                locs = [
+                    rows[k][spec.key][1]
+                    if (k in rows and spec.key in rows[k] and rows[k][spec.key][1] is not None)
+                    else 0.0
+                    for _, rows in parsed
+                ]
+                avg_loc: Optional[float] = sum(locs) / n
+            else:
+                avg_loc = None
+            vals[spec.key] = (sum(cums) / n, avg_loc)
+        avg_rows[k] = vals
+    return col_specs, avg_rows
+
+
+def _format_fitter_utilization_multi_report(
+    col_specs: List[ColSpec],
+    avg_rows: "OrderedDict[str, Dict[str, Tuple[float, Optional[float]]]]",
+    seed_count: int,
+) -> str:
+    headers = ["Entity"] + [s.header for s in col_specs]
+    rows: List[List[str]] = []
+    for k, vals in avg_rows.items():
+        row = [format_quartus_hierarchy(k)]
+        for s in col_specs:
+            cum, loc = vals.get(s.key, (0.0, None))
+            dec = max(s.decimals, 1)
+            if loc is not None:
+                row.append(f"{format_num(cum, dec)} ({format_num(loc, dec)})")
+            else:
+                row.append(format_num(cum, dec))
+        rows.append(row)
+    return (
+        f"PR Fitter Resource Utilization by Entity (averaged across {seed_count} seeds):\n\n"
+        + format_fixed_table(headers, rows, left_cols=(0,))
+    )
+
+
 def diff_fitter_by_entity(
-    base_csv: Optional[str],
-    pr_csv: Optional[str],
+    base_csv: SeedPathsInput,
+    pr_csv: SeedPathsInput,
     pr_pretty: Optional[str],
     *,
     svg_dir: Optional[str] = None,
     svg_stem: str = "fitter_by_entity",
 ) -> str:
-    has_pr = bool(pr_csv and os.path.isfile(pr_csv))
-    has_base = bool(base_csv and os.path.isfile(base_csv))
-    raw_path = pr_pretty if (pr_pretty and os.path.isfile(pr_pretty)) else pr_csv
+    base_list = _normalize_seed_paths(base_csv)
+    pr_list = _normalize_seed_paths(pr_csv)
+    has_pr = bool(pr_list)
+    has_base = bool(base_list)
+    multi_seed = len(base_list) > 1 or len(pr_list) > 1
+    raw_path = (
+        pr_pretty
+        if (len(pr_list) == 1 and pr_pretty and os.path.isfile(pr_pretty))
+        else (pr_list[0][1] if len(pr_list) == 1 else None)
+    )
     tables: List[Tuple[str, TableData]] = []
+    full_report_text: Optional[str] = None
+
+    if has_pr:
+        pr_specs, pr_rows = average_fitter_utilization(pr_list)
+        if len(pr_list) > 1:
+            full_report_text = _format_fitter_utilization_multi_report(
+                pr_specs, pr_rows, len(pr_list)
+            )
 
     if has_pr and has_base:
-        base_specs, base_rows = parse_fitter_utilization_csv(base_csv)
-        pr_specs, pr_rows = parse_fitter_utilization_csv(pr_csv)
+        base_specs, base_rows = average_fitter_utilization(base_list)
         # Preserve PR column order, append any base-only columns
         spec_map = OrderedDict((s.key, s) for s in pr_specs)
         for s in base_specs:
             spec_map.setdefault(s.key, s)
-        col_specs = list(spec_map.values())
+        col_specs = [
+            ColSpec(
+                key=s.key,
+                header=s.header,
+                direction=s.direction,
+                decimals=max(s.decimals, 1) if multi_seed else s.decimals,
+            )
+            for s in spec_map.values()
+        ]
 
         all_keys = list(OrderedDict.fromkeys(list(pr_rows.keys()) + list(base_rows.keys())))
         rows: List[TableRow] = []
@@ -623,6 +867,8 @@ def diff_fitter_by_entity(
         raw_path,
         has_baseline=has_base,
         has_pr=has_pr,
+        seed_note=format_seed_note(len(base_list), len(pr_list)),
+        full_report_text=full_report_text,
     )
 
 
@@ -645,20 +891,80 @@ def parse_sta_summary(path: str) -> "OrderedDict[str, Dict[str, float]]":
     return rows
 
 
+def average_sta_summary(
+    seed_paths: List[Tuple[str, str]],
+) -> Tuple[
+    "OrderedDict[str, Dict[str, float]]",
+    List[Tuple[str, "OrderedDict[str, Dict[str, float]]"]],
+]:
+    parsed: List[Tuple[str, "OrderedDict[str, Dict[str, float]]"]] = [
+        (lbl, parse_sta_summary(p)) for lbl, p in seed_paths
+    ]
+    all_types = list(OrderedDict.fromkeys(t for _, r in parsed for t in r.keys()))
+    avg: "OrderedDict[str, Dict[str, float]]" = OrderedDict()
+    for t in all_types:
+        entry: Dict[str, float] = {}
+        for metric in ("Slack", "TNS"):
+            vals = [r[t][metric] for _, r in parsed if t in r and metric in r[t]]
+            if vals:
+                entry[metric] = sum(vals) / len(vals)
+        avg[t] = entry
+    return avg, parsed
+
+
+def _format_sta_summary_multi_report(
+    avg_rows: "OrderedDict[str, Dict[str, float]]",
+    parsed: List[Tuple[str, "OrderedDict[str, Dict[str, float]]"]],
+) -> str:
+    seed_labels = [lbl for lbl, _ in parsed]
+    headers = ["Model / Analysis", "Metric", "Mean", "Min", "Max"] + seed_labels
+    rows: List[List[str]] = []
+    for t, metrics in avg_rows.items():
+        for metric in ("Slack", "TNS"):
+            if metric not in metrics:
+                continue
+            vals = [r[t][metric] for _, r in parsed if t in r and metric in r[t]]
+            seed_cells = [
+                format_num(r[t][metric], 3) if (t in r and metric in r[t]) else "n/a"
+                for _, r in parsed
+            ]
+            rows.append(
+                [
+                    t,
+                    f"{metric} (ns)",
+                    format_num(metrics[metric], 3),
+                    format_num(min(vals), 3),
+                    format_num(max(vals), 3),
+                ]
+                + seed_cells
+            )
+    return (
+        f"PR Timing Analysis Summary across {len(parsed)} seeds:\n\n"
+        + format_fixed_table(headers, rows, left_cols=(0, 1))
+    )
+
+
 def diff_sta_summary(
-    base_path: Optional[str],
-    pr_path: Optional[str],
+    base_path: SeedPathsInput,
+    pr_path: SeedPathsInput,
     *,
     svg_dir: Optional[str] = None,
     svg_stem: str = "timing_summary",
 ) -> str:
-    has_pr = bool(pr_path and os.path.isfile(pr_path))
-    has_base = bool(base_path and os.path.isfile(base_path))
+    base_list = _normalize_seed_paths(base_path)
+    pr_list = _normalize_seed_paths(pr_path)
+    has_pr = bool(pr_list)
+    has_base = bool(base_list)
     tables: List[Tuple[str, TableData]] = []
+    full_report_text: Optional[str] = None
+
+    if has_pr:
+        pr_rows, pr_parsed = average_sta_summary(pr_list)
+        if len(pr_list) > 1:
+            full_report_text = _format_sta_summary_multi_report(pr_rows, pr_parsed)
 
     if has_pr and has_base:
-        base_rows = parse_sta_summary(base_path)
-        pr_rows = parse_sta_summary(pr_path)
+        base_rows, _ = average_sta_summary(base_list)
         specs = [
             ColSpec("Slack", "Slack (ns)", "higher", 3),
             ColSpec("TNS", "TNS (ns)", "higher", 3),
@@ -674,8 +980,15 @@ def diff_sta_summary(
             tables.append((f"{svg_stem}.svg", tbl))
 
     blocks = render_tables_to_blocks(tables, svg_dir)
+    raw_pr = pr_list[0][1] if len(pr_list) == 1 else None
     return render_section_output(
-        blocks, "Timing Analysis Summary", pr_path, has_baseline=has_base, has_pr=has_pr
+        blocks,
+        "Timing Analysis Summary",
+        raw_pr,
+        has_baseline=has_base,
+        has_pr=has_pr,
+        seed_note=format_seed_note(len(base_list), len(pr_list)),
+        full_report_text=full_report_text,
     )
 
 
@@ -1298,20 +1611,73 @@ def parse_ecp5_pnr_summary(path: str) -> "OrderedDict[Tuple[str, str], Tuple[flo
     return metrics
 
 
+def average_ecp5_pnr_summary(
+    seed_paths: List[Tuple[str, str]],
+) -> Tuple[
+    "OrderedDict[Tuple[str, str], Tuple[float, int]]",
+    List[Tuple[str, "OrderedDict[Tuple[str, str], Tuple[float, int]]"]],
+]:
+    parsed: List[Tuple[str, "OrderedDict[Tuple[str, str], Tuple[float, int]]"]] = [
+        (lbl, parse_ecp5_pnr_summary(p)) for lbl, p in seed_paths
+    ]
+    n = len(parsed)
+    all_keys = list(OrderedDict.fromkeys(k for _, m in parsed for k in m.keys()))
+    avg: "OrderedDict[Tuple[str, str], Tuple[float, int]]" = OrderedDict()
+    for k in all_keys:
+        vals = [m[k][0] if k in m else 0.0 for _, m in parsed]
+        dec = max((m[k][1] for _, m in parsed if k in m), default=0)
+        avg[k] = (sum(vals) / n, dec)
+    return avg, parsed
+
+
+def _format_ecp5_pnr_summary_multi_report(
+    avg_m: "OrderedDict[Tuple[str, str], Tuple[float, int]]",
+    parsed: List[Tuple[str, "OrderedDict[Tuple[str, str], Tuple[float, int]]"]],
+) -> str:
+    seed_labels = [lbl for lbl, _ in parsed]
+    headers = ["Category", "Metric", "Mean", "Min", "Max"] + seed_labels
+    rows: List[List[str]] = []
+    for (cat, name), (mean_val, base_dec) in avg_m.items():
+        mean_dec = max(base_dec, 1)
+        seed_vals = [m[(cat, name)][0] if (cat, name) in m else 0.0 for _, m in parsed]
+        rows.append(
+            [
+                cat,
+                name,
+                format_num(mean_val, mean_dec),
+                format_num(min(seed_vals), base_dec),
+                format_num(max(seed_vals), base_dec),
+            ]
+            + [format_num(v, base_dec) for v in seed_vals]
+        )
+    return (
+        f"PR ECP5 PnR Summary across {len(parsed)} seeds:\n\n"
+        + format_fixed_table(headers, rows, left_cols=(0, 1))
+    )
+
+
 def diff_ecp5_pnr_summary(
-    base_path: Optional[str],
-    pr_path: Optional[str],
+    base_path: SeedPathsInput,
+    pr_path: SeedPathsInput,
     *,
     svg_dir: Optional[str] = None,
     svg_stem: str = "pnr_summary",
 ) -> str:
-    has_pr = bool(pr_path and os.path.isfile(pr_path))
-    has_base = bool(base_path and os.path.isfile(base_path))
+    base_list = _normalize_seed_paths(base_path)
+    pr_list = _normalize_seed_paths(pr_path)
+    has_pr = bool(pr_list)
+    has_base = bool(base_list)
+    multi_seed = len(base_list) > 1 or len(pr_list) > 1
     tables: List[Tuple[str, TableData]] = []
+    full_report_text: Optional[str] = None
+
+    if has_pr:
+        pr_m, pr_parsed = average_ecp5_pnr_summary(pr_list)
+        if len(pr_list) > 1:
+            full_report_text = _format_ecp5_pnr_summary_multi_report(pr_m, pr_parsed)
 
     if has_pr and has_base:
-        base_m = parse_ecp5_pnr_summary(base_path)
-        pr_m = parse_ecp5_pnr_summary(pr_path)
+        base_m, _ = average_ecp5_pnr_summary(base_list)
         all_keys = list(OrderedDict.fromkeys(list(pr_m.keys()) + list(base_m.keys())))
         rows: List[TableRow] = []
         for k in all_keys:
@@ -1322,7 +1688,7 @@ def diff_ecp5_pnr_summary(
             is_removed = in_base and not in_pr
             b_val, b_dec = base_m.get(k, (None, 0))
             p_val, p_dec = pr_m.get(k, (None, 0))
-            dec = max(b_dec, p_dec)
+            dec = max(b_dec, p_dec, 1 if multi_seed else 0)
             cell = make_diff_cell(
                 b_val,
                 p_val,
@@ -1357,8 +1723,15 @@ def diff_ecp5_pnr_summary(
             )
 
     blocks = render_tables_to_blocks(tables, svg_dir)
+    raw_pr = pr_list[0][1] if len(pr_list) == 1 else None
     return render_section_output(
-        blocks, "ECP5 PnR Summary", pr_path, has_baseline=has_base, has_pr=has_pr
+        blocks,
+        "ECP5 PnR Summary",
+        raw_pr,
+        has_baseline=has_base,
+        has_pr=has_pr,
+        seed_note=format_seed_note(len(base_list), len(pr_list)),
+        full_report_text=full_report_text,
     )
 
 
@@ -1379,26 +1752,81 @@ def parse_ecp5_utilization_csv(path: str) -> "OrderedDict[str, Dict[str, float]]
     return rows
 
 
+def average_ecp5_utilization(
+    seed_paths: List[Tuple[str, str]],
+) -> "OrderedDict[str, Dict[str, float]]":
+    parsed = [parse_ecp5_utilization_csv(p) for _, p in seed_paths]
+    n = len(parsed)
+    all_nodes = list(OrderedDict.fromkeys(node for r in parsed for node in r.keys()))
+    avg_rows: "OrderedDict[str, Dict[str, float]]" = OrderedDict()
+    for node in all_nodes:
+        vals: Dict[str, float] = {}
+        for spec in ECP5_UTIL_COL_SPECS:
+            cvals = [r[node].get(spec.key, 0.0) if node in r else 0.0 for r in parsed]
+            vals[spec.key] = sum(cvals) / n
+        avg_rows[node] = vals
+    return avg_rows
+
+
+def _format_ecp5_utilization_multi_report(
+    avg_rows: "OrderedDict[str, Dict[str, float]]",
+    seed_count: int,
+) -> str:
+    headers = ["Hierarchy / Instance"] + [s.header for s in ECP5_UTIL_COL_SPECS]
+    rows: List[List[str]] = []
+    for node, vals in avg_rows.items():
+        row = [node] + [
+            format_num(vals.get(s.key, 0.0), max(s.decimals, 1))
+            for s in ECP5_UTIL_COL_SPECS
+        ]
+        rows.append(row)
+    return (
+        f"PR ECP5 Utilization by Entity (averaged across {seed_count} seeds):\n\n"
+        + format_fixed_table(headers, rows, left_cols=(0,))
+    )
+
+
 def diff_ecp5_by_entity(
-    base_csv: Optional[str],
-    pr_csv: Optional[str],
+    base_csv: SeedPathsInput,
+    pr_csv: SeedPathsInput,
     pr_pretty: Optional[str],
     *,
     svg_dir: Optional[str] = None,
     svg_stem: str = "pnr_by_entity",
 ) -> str:
-    has_pr = bool(pr_csv and os.path.isfile(pr_csv))
-    has_base = bool(base_csv and os.path.isfile(base_csv))
-    raw_path = pr_pretty if (pr_pretty and os.path.isfile(pr_pretty)) else pr_csv
+    base_list = _normalize_seed_paths(base_csv)
+    pr_list = _normalize_seed_paths(pr_csv)
+    has_pr = bool(pr_list)
+    has_base = bool(base_list)
+    multi_seed = len(base_list) > 1 or len(pr_list) > 1
+    raw_path = (
+        pr_pretty
+        if (len(pr_list) == 1 and pr_pretty and os.path.isfile(pr_pretty))
+        else (pr_list[0][1] if len(pr_list) == 1 else None)
+    )
     tables: List[Tuple[str, TableData]] = []
+    full_report_text: Optional[str] = None
+
+    if has_pr:
+        pr_rows = average_ecp5_utilization(pr_list)
+        if len(pr_list) > 1:
+            full_report_text = _format_ecp5_utilization_multi_report(pr_rows, len(pr_list))
 
     if has_pr and has_base:
-        base_rows = parse_ecp5_utilization_csv(base_csv)
-        pr_rows = parse_ecp5_utilization_csv(pr_csv)
+        base_rows = average_ecp5_utilization(base_list)
+        col_specs = [
+            ColSpec(
+                key=s.key,
+                header=s.header,
+                direction=s.direction,
+                decimals=max(s.decimals, 1) if multi_seed else s.decimals,
+            )
+            for s in ECP5_UTIL_COL_SPECS
+        ]
         tbl = diff_table_rows(
             base_rows,
             pr_rows,
-            ECP5_UTIL_COL_SPECS,
+            col_specs,
             key_header="Hierarchy / Instance",
             title="ECP5 Utilization by Entity",
             code_labels=True,
@@ -1413,6 +1841,8 @@ def diff_ecp5_by_entity(
         raw_path,
         has_baseline=has_base,
         has_pr=has_pr,
+        seed_note=format_seed_note(len(base_list), len(pr_list)),
+        full_report_text=full_report_text,
     )
 
 
@@ -1458,20 +1888,104 @@ def parse_ecp5_timing(path: str) -> "OrderedDict[Tuple[str, str], TimingMetric]"
     return metrics
 
 
+def average_ecp5_timing(
+    seed_paths: List[Tuple[str, str]],
+) -> Tuple[
+    "OrderedDict[Tuple[str, str], TimingMetric]",
+    List[Tuple[str, "OrderedDict[Tuple[str, str], TimingMetric]"]],
+]:
+    parsed: List[Tuple[str, "OrderedDict[Tuple[str, str], TimingMetric]"]] = [
+        (lbl, parse_ecp5_timing(p)) for lbl, p in seed_paths
+    ]
+    all_keys = list(OrderedDict.fromkeys(k for _, m in parsed for k in m.keys()))
+    avg: "OrderedDict[Tuple[str, str], TimingMetric]" = OrderedDict()
+    for k in all_keys:
+        cat, name = k
+        entries = [m[k] for _, m in parsed if k in m]
+        num_entries = [e for e in entries if e.value is not None]
+        if num_entries:
+            mean_val = sum(e.value for e in num_entries if e.value is not None) / len(num_entries)
+            dec = max(e.decimals for e in num_entries)
+            unit = next((e.unit for e in num_entries if e.unit), "")
+            raw = f"{format_num(mean_val, dec)} {unit}".strip()
+            avg[k] = TimingMetric(cat, name, mean_val, raw, unit, dec)
+        elif name == "Timing status":
+            total = len(entries)
+            pass_count = sum(1 for e in entries if e.raw.upper() == "PASS")
+            if total == 1:
+                agg_raw = entries[0].raw
+            elif pass_count == total:
+                agg_raw = "PASS"
+            else:
+                agg_raw = f"{pass_count}/{total}"
+            avg[k] = TimingMetric(cat, name, None, agg_raw, "", 0)
+        else:
+            unique_vals = list(OrderedDict.fromkeys(e.raw for e in entries))
+            agg_raw = unique_vals[0] if len(unique_vals) == 1 else ", ".join(unique_vals)
+            avg[k] = TimingMetric(cat, name, None, agg_raw, "", 0)
+    return avg, parsed
+
+
+def _format_ecp5_timing_multi_report(
+    avg_m: "OrderedDict[Tuple[str, str], TimingMetric]",
+    parsed: List[Tuple[str, "OrderedDict[Tuple[str, str], TimingMetric]"]],
+) -> str:
+    seed_labels = [lbl for lbl, _ in parsed]
+    headers = ["Category", "Metric", "Mean", "Min", "Max"] + seed_labels
+    rows: List[List[str]] = []
+    for k, tm in avg_m.items():
+        cat, name = k
+        label = f"{name} ({tm.unit})" if tm.unit else name
+        if tm.value is not None:
+            dec = max(tm.decimals, 1)
+            vals = [m[k].value for _, m in parsed if k in m and m[k].value is not None]
+            seed_cells = [
+                format_num(m[k].value, tm.decimals)
+                if (k in m and m[k].value is not None)
+                else "n/a"
+                for _, m in parsed
+            ]
+            rows.append(
+                [
+                    cat,
+                    label,
+                    format_num(tm.value, dec),
+                    format_num(min(vals), tm.decimals),
+                    format_num(max(vals), tm.decimals),
+                ]
+                + seed_cells
+            )
+        else:
+            seed_cells = [m[k].raw if k in m else "n/a" for _, m in parsed]
+            rows.append([cat, label, tm.raw, "-", "-"] + seed_cells)
+    return (
+        f"PR ECP5 Timing Summary across {len(parsed)} seeds:\n\n"
+        + format_fixed_table(headers, rows, left_cols=(0, 1))
+    )
+
+
 def diff_ecp5_timing(
-    base_path: Optional[str],
-    pr_path: Optional[str],
+    base_path: SeedPathsInput,
+    pr_path: SeedPathsInput,
     *,
     svg_dir: Optional[str] = None,
     svg_stem: str = "timing_summary",
 ) -> str:
-    has_pr = bool(pr_path and os.path.isfile(pr_path))
-    has_base = bool(base_path and os.path.isfile(base_path))
+    base_list = _normalize_seed_paths(base_path)
+    pr_list = _normalize_seed_paths(pr_path)
+    has_pr = bool(pr_list)
+    has_base = bool(base_list)
+    multi_seed = len(base_list) > 1 or len(pr_list) > 1
     tables: List[Tuple[str, TableData]] = []
+    full_report_text: Optional[str] = None
+
+    if has_pr:
+        pr_m, pr_parsed = average_ecp5_timing(pr_list)
+        if len(pr_list) > 1:
+            full_report_text = _format_ecp5_timing_multi_report(pr_m, pr_parsed)
 
     if has_pr and has_base:
-        base_m = parse_ecp5_timing(base_path)
-        pr_m = parse_ecp5_timing(pr_path)
+        base_m, _ = average_ecp5_timing(base_list)
         all_keys = list(OrderedDict.fromkeys(list(pr_m.keys()) + list(base_m.keys())))
         rows: List[TableRow] = []
         for k in all_keys:
@@ -1488,7 +2002,7 @@ def diff_ecp5_timing(
 
             diff_cell = DiffCell(kind="empty")
             if (bm is not None and bm.value is not None) and (pm is not None and pm.value is not None):
-                dec = max(bm.decimals, pm.decimals)
+                dec = max(bm.decimals, pm.decimals, 1 if multi_seed else 0)
                 diff_cell = make_diff_cell(
                     bm.value,
                     pm.value,
@@ -1533,8 +2047,15 @@ def diff_ecp5_timing(
             )
 
     blocks = render_tables_to_blocks(tables, svg_dir)
+    raw_pr = pr_list[0][1] if len(pr_list) == 1 else None
     return render_section_output(
-        blocks, "ECP5 Timing Summary", pr_path, has_baseline=has_base, has_pr=has_pr
+        blocks,
+        "ECP5 Timing Summary",
+        raw_pr,
+        has_baseline=has_base,
+        has_pr=has_pr,
+        seed_note=format_seed_note(len(base_list), len(pr_list)),
+        full_report_text=full_report_text,
     )
 
 
@@ -1552,25 +2073,26 @@ def cmd_de1_soc(args: argparse.Namespace) -> None:
     os.makedirs(args.out_dir, exist_ok=True)
 
     fit_md = diff_fit_summary(
-        os.path.join(args.base_dir, "output_files/utoss-risc-v.fit.summary") if args.base_dir else None,
-        os.path.join(args.pr_dir, "output_files/utoss-risc-v.fit.summary"),
+        resolve_report_paths(args.base_dir, "output_files/utoss-risc-v.fit.summary"),
+        resolve_report_paths(args.pr_dir, "output_files/utoss-risc-v.fit.summary"),
         svg_dir=args.out_dir,
         svg_stem="fitter_summary",
     )
     write_file(os.path.join(args.out_dir, "fitter_summary.md"), fit_md)
 
+    pr_pretty_paths = resolve_report_paths(args.pr_dir, "metrics/fitter_utilization.pretty.txt")
     entity_md = diff_fitter_by_entity(
-        os.path.join(args.base_dir, "metrics/fitter_utilization.csv") if args.base_dir else None,
-        os.path.join(args.pr_dir, "metrics/fitter_utilization.csv"),
-        os.path.join(args.pr_dir, "metrics/fitter_utilization.pretty.txt"),
+        resolve_report_paths(args.base_dir, "metrics/fitter_utilization.csv"),
+        resolve_report_paths(args.pr_dir, "metrics/fitter_utilization.csv"),
+        pr_pretty_paths[0][1] if len(pr_pretty_paths) == 1 else None,
         svg_dir=args.out_dir,
         svg_stem="fitter_by_entity",
     )
     write_file(os.path.join(args.out_dir, "fitter_by_entity.md"), entity_md)
 
     sta_md = diff_sta_summary(
-        os.path.join(args.base_dir, "output_files/utoss-risc-v.sta.summary") if args.base_dir else None,
-        os.path.join(args.pr_dir, "output_files/utoss-risc-v.sta.summary"),
+        resolve_report_paths(args.base_dir, "output_files/utoss-risc-v.sta.summary"),
+        resolve_report_paths(args.pr_dir, "output_files/utoss-risc-v.sta.summary"),
         svg_dir=args.out_dir,
         svg_stem="timing_summary",
     )
@@ -1581,25 +2103,26 @@ def cmd_ecp5(args: argparse.Namespace) -> None:
     os.makedirs(args.out_dir, exist_ok=True)
 
     summary_md = diff_ecp5_pnr_summary(
-        os.path.join(args.base_dir, "pnr_summary.txt") if args.base_dir else None,
-        os.path.join(args.pr_dir, "pnr_summary.txt"),
+        resolve_report_paths(args.base_dir, "pnr_summary.txt"),
+        resolve_report_paths(args.pr_dir, "pnr_summary.txt"),
         svg_dir=args.out_dir,
         svg_stem="pnr_summary",
     )
     write_file(os.path.join(args.out_dir, "pnr_summary.md"), summary_md)
 
+    pr_pretty_paths = resolve_report_paths(args.pr_dir, "pnr_utilization.pretty.txt")
     entity_md = diff_ecp5_by_entity(
-        os.path.join(args.base_dir, "pnr_utilization.csv") if args.base_dir else None,
-        os.path.join(args.pr_dir, "pnr_utilization.csv"),
-        os.path.join(args.pr_dir, "pnr_utilization.pretty.txt"),
+        resolve_report_paths(args.base_dir, "pnr_utilization.csv"),
+        resolve_report_paths(args.pr_dir, "pnr_utilization.csv"),
+        pr_pretty_paths[0][1] if len(pr_pretty_paths) == 1 else None,
         svg_dir=args.out_dir,
         svg_stem="pnr_by_entity",
     )
     write_file(os.path.join(args.out_dir, "pnr_by_entity.md"), entity_md)
 
     timing_md = diff_ecp5_timing(
-        os.path.join(args.base_dir, "timing_summary.txt") if args.base_dir else None,
-        os.path.join(args.pr_dir, "timing_summary.txt"),
+        resolve_report_paths(args.base_dir, "timing_summary.txt"),
+        resolve_report_paths(args.pr_dir, "timing_summary.txt"),
         svg_dir=args.out_dir,
         svg_stem="timing_summary",
     )

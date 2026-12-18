@@ -24,6 +24,7 @@ fi
 
 CONFIGS="${METRICS_CONFIGS:-RV32I RV32IZbb_Zbkb RV32IZicsr}"
 TARGETS="${METRICS_TARGETS:-de1-soc ecp5 hardening benchmarks}"
+SEEDS="${METRICS_SEEDS:-1}"
 OUTPUT_FILE="${METRICS_DIFF_OUT:-metrics-diff.md}"
 
 BASE_SHA="$(git rev-parse --short "$BASE_REF")"
@@ -57,17 +58,20 @@ collect_de1_soc() {
   local dest="$3"
   local qdir="$repo/envs/de1-soc/quartus"
 
-  mkdir -p "$dest/output_files" "$dest/metrics"
   make -C "$repo/envs/de1-soc/poc"
-  make -C "$qdir" synthesize UTOSS_RISCV_CONFIG="$config"
-  # Remove stale CSV/pretty output so older snapshots (like unmerged main) always regenerate
-  rm -f "$qdir/metrics/fitter_utilization.csv" "$qdir/metrics/fitter_utilization.pretty.txt"
-  make -C "$qdir" pretty-metrics
+  for seed in $SEEDS; do
+    local sdest="$dest/seed-$seed"
+    mkdir -p "$sdest/output_files" "$sdest/metrics"
+    make -C "$qdir" synthesize UTOSS_RISCV_CONFIG="$config" PNR_SEED="$seed"
+    # Remove stale CSV/pretty output so older snapshots (like unmerged main) always regenerate
+    rm -f "$qdir/metrics/fitter_utilization.csv" "$qdir/metrics/fitter_utilization.pretty.txt"
+    make -C "$qdir" pretty-metrics
 
-  cp "$qdir/output_files/utoss-risc-v.fit.summary" "$dest/output_files/"
-  cp "$qdir/output_files/utoss-risc-v.sta.summary" "$dest/output_files/"
-  cp "$qdir/metrics/fitter_utilization.csv" "$dest/metrics/"
-  cp "$qdir/metrics/fitter_utilization.pretty.txt" "$dest/metrics/"
+    cp "$qdir/output_files/utoss-risc-v.fit.summary" "$sdest/output_files/"
+    cp "$qdir/output_files/utoss-risc-v.sta.summary" "$sdest/output_files/"
+    cp "$qdir/metrics/fitter_utilization.csv" "$sdest/metrics/"
+    cp "$qdir/metrics/fitter_utilization.pretty.txt" "$sdest/metrics/"
+  done
 }
 
 collect_ecp5() {
@@ -76,22 +80,25 @@ collect_ecp5() {
   local dest="$3"
   local tdir="$repo/envs/ecp5/trellis"
 
-  mkdir -p "$dest"
   if [ ! -f "$tdir/Makefile" ]; then
     return 1
   fi
   make -C "$repo/envs/ecp5/poc"
-  make -C "$tdir" synthesize UTOSS_RISCV_CONFIG="$config"
-  make -C "$tdir" pretty-metrics
+  for seed in $SEEDS; do
+    local sdest="$dest/seed-$seed"
+    mkdir -p "$sdest"
+    make -C "$tdir" synthesize UTOSS_RISCV_CONFIG="$config" PNR_SEED="$seed"
+    make -C "$tdir" pretty-metrics
 
-  for f in \
-    pnr_summary.txt \
-    pnr_utilization.csv \
-    pnr_utilization.pretty.txt \
-    timing_summary.txt; do
-    if [ -f "$tdir/metrics/$f" ]; then
-      cp "$tdir/metrics/$f" "$dest/$f"
-    fi
+    for f in \
+      pnr_summary.txt \
+      pnr_utilization.csv \
+      pnr_utilization.pretty.txt \
+      timing_summary.txt; do
+      if [ -f "$tdir/metrics/$f" ]; then
+        cp "$tdir/metrics/$f" "$sdest/$f"
+      fi
+    done
   done
 }
 

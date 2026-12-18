@@ -970,6 +970,208 @@ Compilation Hierarchy Node,ALMs needed [=A-B+C],Full Hierarchy Name
         res = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
         self.assertIn("OK len=", res.stdout)
 
+    def test_de1_soc_multi_seed_10_seed_averaging_and_sorting(self):
+        base_dir = os.path.join(self.tmp, "de1_base_10")
+        pr_dir = os.path.join(self.tmp, "de1_pr_10")
+
+        # 10 seeds on base: ALMs = 2150..2159 (mean 2154.5), Setup Slack = 2.000..2.090 (mean 2.045)
+        # 10 seeds on PR:   ALMs = 2100..2109 (mean 2104.5), Setup Slack = 2.500..2.590 (mean 2.545)
+        for seed in range(1, 11):
+            b_alm = 2149 + seed
+            p_alm = 2099 + seed
+            b_slack = 2.000 + (seed - 1) * 0.010
+            p_slack = 2.500 + (seed - 1) * 0.010
+            b_alut = 1770 + seed
+            p_alut = 1750 + seed
+
+            self._write(
+                f"de1_base_10/seed-{seed}/output_files/utoss-risc-v.fit.summary",
+                FIT_SUMMARY_BASE.replace("2,160", f"{b_alm:,}"),
+            )
+            self._write(
+                f"de1_pr_10/seed-{seed}/output_files/utoss-risc-v.fit.summary",
+                FIT_SUMMARY_PR.replace("2,100", f"{p_alm:,}"),
+            )
+            self._write(
+                f"de1_base_10/seed-{seed}/output_files/utoss-risc-v.sta.summary",
+                STA_SUMMARY_BASE.replace("2.010", f"{b_slack:.3f}"),
+            )
+            self._write(
+                f"de1_pr_10/seed-{seed}/output_files/utoss-risc-v.sta.summary",
+                STA_SUMMARY_PR.replace("2.510", f"{p_slack:.3f}"),
+            )
+            self._write(
+                f"de1_base_10/seed-{seed}/metrics/fitter_utilization.csv",
+                FITTER_CSV_BASE.replace("1779 (1)", f"{b_alut} (1)"),
+            )
+            self._write(
+                f"de1_pr_10/seed-{seed}/metrics/fitter_utilization.csv",
+                FITTER_CSV_PR.replace("1750 (1)", f"{p_alut} (1)"),
+            )
+
+        # Verify numerical seed ordering (seed-10 after seed-9, not after seed-1)
+        resolved = md.resolve_report_paths(pr_dir, "output_files/utoss-risc-v.fit.summary")
+        self.assertEqual([lbl for lbl, _ in resolved], [f"seed-{i}" for i in range(1, 11)])
+
+        out_dir = os.path.join(self.tmp, "de1_out_10")
+        md.main(["de1-soc", "--base-dir", base_dir, "--pr-dir", pr_dir, "--out-dir", out_dir])
+
+        with open(os.path.join(out_dir, "fitter_summary.md"), "r", encoding="utf-8") as f:
+            fit_md = f.read()
+        self.assertIn("*Averaged across 10 seeds*", fit_md)
+        self.assertIn("PR Fitter Summary across 10 seeds:", fit_md)
+        self.assertIn("seed-10", fit_md)
+        # Ensure seed-10 appears after seed-9 in the breakdown header
+        self.assertGreater(fit_md.index("seed-10"), fit_md.index("seed-9"))
+
+        _, fit_root = parse_svg_file(os.path.join(out_dir, "fitter_summary-light.svg"))
+        fit_texts = svg_all_text(fit_root)
+        self.assertIn("2,154.5 \u2192 2,104.5", fit_texts)
+        self.assertIn("-50.0, -2.32%", fit_texts)
+        self.assertNotIn("Total pins", fit_texts)
+
+        _, ent_root = parse_svg_file(os.path.join(out_dir, "fitter_by_entity-light.svg"))
+        ent_texts = svg_all_text(ent_root)
+        # Comb ALUTs averaged across 10 seeds: 1775.5 -> 1755.5
+        self.assertIn("1,775.5 \u2192 1,755.5", ent_texts)
+        self.assertIn("-20.0, -1.13%", ent_texts)
+
+        _, sta_root = parse_svg_file(os.path.join(out_dir, "timing_summary-light.svg"))
+        sta_texts = svg_all_text(sta_root)
+        self.assertIn("2.045 \u2192 2.545", sta_texts)
+        self.assertIn("+0.500, +24.45%", sta_texts)
+
+    def test_ecp5_multi_seed_averaging_and_timing_status_counts(self):
+        ecp5_summary_tmpl = """\
+====================================================================
+             ECP5 PLACE & ROUTE SUMMARY (LFE5U-25F-7BG256I)
+====================================================================
+Device                       : LFE5U-25F-7BG256I
+
+-- Device Resource Utilization -------------------------------------
+LUT4 (TRELLIS_COMB)          :   {luts:4d} /  24288 ( 21.1%)
+Registers (TRELLIS_FF)       :   1690 /  24288 (  7.0%)
+====================================================================
+"""
+        ecp5_util_tmpl = """\
+Hierarchy Node,LUT4 (TRELLIS_COMB),FF (TRELLIS_FF),BRAM (DP16KD),DSP (MULT18X18D),IO (TRELLIS_IO),Total Cells
+top,{luts},1690,2,0,14,{total}
+"""
+        ecp5_timing_tmpl = """\
+====================================================================
+               ECP5 TIMING SUMMARY (LFE5U-25F-7BG256I)
+====================================================================
+Clock                        : $glbnet$clk$TRELLIS_IO_IN
+Target frequency             :     10.00 MHz (100.000 ns)
+Achieved Fmax                :     {fmax:5.2f} MHz (29.877 ns)
+Setup slack                  :   +{slack:6.3f} ns
+Timing status                : {status}
+
+-- Worst Critical Path ---------------------------------------------
+From                         : memory_map.M.1.0
+To                           : core.id_to_ex_reg_TRELLIS_FF_Q_86
+Logic delay                  :    {logic:6.3f} ns (41.5%)
+Routing delay                :    {route:6.3f} ns (58.5%)
+Total path delay             :    {total_d:6.3f} ns (119 segments)
+====================================================================
+"""
+        base_dir = os.path.join(self.tmp, "ecp5_base_10")
+        pr_dir = os.path.join(self.tmp, "ecp5_pr_10")
+        for seed in range(1, 11):
+            b_lut = 5100 + seed  # mean 5105.5
+            p_lut = 5000 + seed  # mean 5005.5
+            b_fmax = 30.00 + seed  # mean 35.50
+            p_fmax = 32.00 + seed  # mean 37.50
+            b_status = "PASS"
+            p_status = "PASS" if seed <= 8 else "FAIL"  # 8/10 PASS
+
+            self._write(f"ecp5_base_10/seed-{seed}/pnr_summary.txt", ecp5_summary_tmpl.format(luts=b_lut))
+            self._write(f"ecp5_pr_10/seed-{seed}/pnr_summary.txt", ecp5_summary_tmpl.format(luts=p_lut))
+            self._write(
+                f"ecp5_base_10/seed-{seed}/pnr_utilization.csv",
+                ecp5_util_tmpl.format(luts=b_lut, total=b_lut + 1706),
+            )
+            self._write(
+                f"ecp5_pr_10/seed-{seed}/pnr_utilization.csv",
+                ecp5_util_tmpl.format(luts=p_lut, total=p_lut + 1706),
+            )
+            self._write(
+                f"ecp5_base_10/seed-{seed}/timing_summary.txt",
+                ecp5_timing_tmpl.format(
+                    fmax=b_fmax, slack=70.000, status=b_status, logic=12.000, route=18.000, total_d=30.000
+                ),
+            )
+            self._write(
+                f"ecp5_pr_10/seed-{seed}/timing_summary.txt",
+                ecp5_timing_tmpl.format(
+                    fmax=p_fmax, slack=72.000, status=p_status, logic=11.000, route=17.000, total_d=28.000
+                ),
+            )
+
+        out_dir = os.path.join(self.tmp, "ecp5_out_10")
+        md.main(["ecp5", "--base-dir", base_dir, "--pr-dir", pr_dir, "--out-dir", out_dir])
+
+        with open(os.path.join(out_dir, "timing_summary.md"), "r", encoding="utf-8") as f:
+            t_md = f.read()
+        self.assertIn("*Averaged across 10 seeds*", t_md)
+        self.assertIn("PR ECP5 Timing Summary across 10 seeds:", t_md)
+
+        _, s_root = parse_svg_file(os.path.join(out_dir, "pnr_summary-light.svg"))
+        s_texts = svg_all_text(s_root)
+        self.assertIn("5,105.5 \u2192 5,005.5", s_texts)
+        self.assertIn("-100.0, -1.96%", s_texts)
+
+        _, u_root = parse_svg_file(os.path.join(out_dir, "pnr_by_entity-light.svg"))
+        u_texts = svg_all_text(u_root)
+        self.assertIn("5,105.5 \u2192 5,005.5", u_texts)
+
+        _, t_root = parse_svg_file(os.path.join(out_dir, "timing_summary-light.svg"))
+        t_texts = svg_all_text(t_root)
+        self.assertIn("35.50 \u2192 37.50", t_texts)
+        self.assertIn("PASS \u2192 8/10", t_texts)
+        # Fmax up (good), Setup slack up (good), Timing status PASS->8/10 (bad/down),
+        # Logic/Routing/Total delay down (good/down x3)
+        self.assertEqual(
+            svg_triangles(t_root),
+            [
+                ("good", "up"),
+                ("good", "up"),
+                ("bad", "down"),
+                ("good", "down"),
+                ("good", "down"),
+                ("good", "down"),
+            ],
+        )
+
+    def test_mixed_single_seed_baseline_vs_multi_seed_pr_and_no_baseline(self):
+        # Legacy flat baseline (1 seed) vs 10-seed PR (first-PR migration case)
+        base_flat = os.path.join(self.tmp, "base_flat")
+        pr_10 = os.path.join(self.tmp, "pr_10")
+        self._write("base_flat/output_files/utoss-risc-v.fit.summary", FIT_SUMMARY_BASE)
+        for seed in range(1, 11):
+            p_alm = 2099 + seed  # mean 2104.5
+            self._write(
+                f"pr_10/seed-{seed}/output_files/utoss-risc-v.fit.summary",
+                FIT_SUMMARY_PR.replace("2,100", f"{p_alm:,}"),
+            )
+
+        out_dir = os.path.join(self.tmp, "mixed_out")
+        md.main(["de1-soc", "--base-dir", base_flat, "--pr-dir", pr_10, "--out-dir", out_dir])
+        with open(os.path.join(out_dir, "fitter_summary.md"), "r", encoding="utf-8") as f:
+            mixed_md = f.read()
+        self.assertIn("*Averaged across seeds (base: 1 seed, PR: 10 seeds)*", mixed_md)
+        _, root = parse_svg_file(os.path.join(out_dir, "fitter_summary-light.svg"))
+        self.assertIn("2,160.0 \u2192 2,104.5", svg_all_text(root))
+
+        # No baseline with 10-seed PR still emits note + full per-seed breakdown
+        out_nobase = os.path.join(self.tmp, "nobase_out")
+        md.main(["de1-soc", "--base-dir", "", "--pr-dir", pr_10, "--out-dir", out_nobase])
+        with open(os.path.join(out_nobase, "fitter_summary.md"), "r", encoding="utf-8") as f:
+            nb_md = f.read()
+        self.assertIn("*Averaged across 10 seeds*", nb_md)
+        self.assertIn("*No baseline available*", nb_md)
+        self.assertIn("PR Fitter Summary across 10 seeds:", nb_md)
+
 
 if __name__ == "__main__":
     unittest.main()

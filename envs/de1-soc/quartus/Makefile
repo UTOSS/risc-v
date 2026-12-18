@@ -8,10 +8,11 @@ QUARTUS_CDB   := quartus_cdb
 QUARTUS_ASM   := quartus_asm
 
 UTOSS_RISCV_CONFIG ?= RV32I
+PNR_SEED           ?= 1
 
 synthesize:
 	QUARTUS_PROJECT_NAME=$(QUARTUS_PROJECT_NAME) UTOSS_RISCV_CONFIG=$(UTOSS_RISCV_CONFIG) \
-		$(QUARTUS_SHELL) -t $(SCRIPTS_DIR)/synthesize.tcl
+		PNR_SEED=$(PNR_SEED) $(QUARTUS_SHELL) -t $(SCRIPTS_DIR)/synthesize.tcl
 
 refresh_ram:
 	$(QUARTUS_CDB) $(QUARTUS_PROJECT_NAME) --update_mif
