@@ -122,13 +122,17 @@ jobs:
       - name: Configure git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      # re-exports the block diagrams from docs/diagrams/mas.drawio and re-renders the timing
-      # diagrams from docs/diagrams/timing/*.json, then checks both against the checked-in SVGs
+      - name: Test wave diagram scripts
+        run: make test_waves
+
+      # re-exports block diagrams from docs/diagrams/mas.drawio, simulates SV testbenches that
+      # declare `WAVEDROM_BEGIN to regenerate docs/diagrams/timing/*.json, re-renders all timing
+      # SVGs, and checks both generated JSONs and SVGs against the checked-in files
       - name: Test diagrams
         id: test-diagrams
         run: make test_diagrams
 
-      # the SVGs CI generated, so they can be downloaded and committed if a local export differs
+      # the diagrams CI generated, so they can be downloaded and committed if a local export differs
       - name: Upload diagrams
         uses: actions/upload-artifact@v4
         if: always() && steps.test-diagrams.outcome != 'skipped'
@@ -136,6 +140,7 @@ jobs:
           name: diagrams
           path: |
             docs/diagrams/block/*.svg
+            docs/diagrams/timing/*.json
             docs/diagrams/timing/*.svg
           retention-days: 7
 

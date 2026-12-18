@@ -23,11 +23,10 @@ TIMING_SRC      := $(sort $(wildcard $(TIMING_DIR)/*.json) $(TIMING_GEN_JSON))
 TIMING_SVGS     := $(TIMING_SRC:.json=.svg)
 
 SVG_TARGETS  := $(BLOCK_SVGS) $(TIMING_SVGS)
-CHECK_FILES  := $(SVG_TARGETS) $(TIMING_GEN_JSON)
 
 page_index = $(lastword $(subst :, ,$(filter $(1):%,$(PAGES))))
 
-.PHONY: all diagrams block timing timing_json distclean test
+.PHONY: all diagrams block timing timing_json distclean test test_block test_timing
 
 all: diagrams
 
@@ -68,11 +67,8 @@ distclean:
 	@echo "Removing generated SVG files in $(BLOCK_DIR) and $(TIMING_DIR)..."
 	@rm -f $(SVG_TARGETS)
 
-# Verify diagram export and ensure resulting JSONs/SVGs have no uncommitted diffs
-test:
-	@echo "Testing diagram export..."
-	@$(MAKE) -s -B diagrams
-	@for f in $(CHECK_FILES); do \
+define check_checked_in_and_clean
+	@for f in $(1); do \
 		if [ ! -s "$$f" ]; then \
 			echo "ERROR: $$f was not generated or is empty!"; \
 			exit 1; \
@@ -83,10 +79,32 @@ test:
 			exit 1; \
 		fi; \
 	done
-	@echo "Checking that exported diagrams match checked-in files..."
-	@if ! git diff --exit-code -- $(CHECK_FILES); then \
-		echo "ERROR: Exported diagram files differ from checked-in files."; \
+	@echo "Checking that generated files match checked-in files..."
+	@if ! git diff --exit-code -- $(1); then \
+		echo "ERROR: Generated diagram files differ from checked-in files."; \
 		echo "Please run 'make diagrams' and commit the updated files."; \
 		exit 1; \
 	fi
+endef
+
+# Verify block diagram export against checked-in SVGs
+test_block:
+	@echo "Testing block diagram export..."
+	@$(MAKE) -s -B block
+	$(call check_checked_in_and_clean,$(BLOCK_SVGS))
+	@echo "All block diagram tests passed (no diffs)!"
+
+# Verify TB-generated timing JSONs and rendered SVGs against checked-in files
+test_timing:
+	@echo "Testing timing diagram generation from SV testbenches..."
+	@if [ -z "$(strip $(TIMING_GEN_NAMES))" ]; then \
+		echo "ERROR: No WaveDrom testbenches discovered in test/sv/!"; \
+		exit 1; \
+	fi
+	@$(MAKE) -s -B timing
+	$(call check_checked_in_and_clean,$(TIMING_GEN_JSON) $(TIMING_SVGS))
+	@echo "All timing diagram tests passed (no diffs)!"
+
+# Verify all diagram exports and ensure resulting JSONs/SVGs have no uncommitted diffs
+test: test_block test_timing
 	@echo "All diagram tests passed (no diffs)!"

@@ -72,6 +72,7 @@ def _build_and_run_tb(
 
     dep_paths = [
         *(REPO_ROOT / s for s in srcs),
+        *(REPO_ROOT / "src").rglob("*.svh"),
         tb_path,
         REPO_ROOT / "test" / "sv" / "utils.svh",
         REPO_ROOT / "test" / "sv" / "wavedrom.svh",

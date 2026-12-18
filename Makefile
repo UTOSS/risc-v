@@ -372,6 +372,15 @@ timing_diagrams:
 test_diagrams:
 	$(MAKE) -C docs test
 
+test_block_diagrams:
+	$(MAKE) -C docs test_block
+
+test_timing_diagrams:
+	$(MAKE) -C docs test_timing
+
+test_waves:
+	python3 -m unittest discover -s scripts/waves -p "test_*.py" -v
+
 
 # ===========================
 # Phony targets
@@ -382,5 +391,5 @@ test_diagrams:
         riscof_build_dut riscof_validateyaml riscof_clone_archtest \
         riscof_generate_testlist riscof_run \
         riscv_dv coremark embench \
-				diagrams block_diagrams timing_diagrams test_diagrams update_diagrams update_diagrmas \
+				diagrams block_diagrams timing_diagrams test_diagrams test_block_diagrams test_timing_diagrams test_waves update_diagrams update_diagrmas \
 				FORCE
