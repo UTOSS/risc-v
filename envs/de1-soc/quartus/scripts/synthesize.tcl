@@ -14,6 +14,14 @@ if {[info exists ::env(UTOSS_RISCV_CONFIG)] && $::env(UTOSS_RISCV_CONFIG) ne ""}
 	error "need UTOSS_RISCV_CONFIG environment variable"
 }
 
+set pnr_seed 1
+if {[info exists ::env(PNR_SEED)] && $::env(PNR_SEED) ne ""} {
+	set pnr_seed $::env(PNR_SEED)
+}
+if {![string is integer -strict $pnr_seed] || $pnr_seed < 1} {
+	error "PNR_SEED must be a positive integer, got '$pnr_seed'"
+}
+
 set macro_list {}
 
 if {[string first "Zbb" $utoss_riscv_config] >= 0} {
@@ -42,6 +50,9 @@ foreach macro $macro_list {
 	post_message "setting $macro"
 	set_global_assignment -name VERILOG_MACRO $macro
 }
+
+post_message "setting SEED=$pnr_seed"
+set_global_assignment -name SEED $pnr_seed
 
 set flow_failed [catch {execute_flow -compile} flow_result]
 project_close

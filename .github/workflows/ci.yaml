@@ -173,7 +173,7 @@ jobs:
 
     strategy:
       matrix: &utoss-risc-v-matrix
-        config:
+        config: &utoss-risc-v-configs
           - RV32I
           - RV32IZbb_Zbkb
           - RV32IZicsr
@@ -327,7 +327,9 @@ jobs:
       image: ${{ needs.select_ci_image.outputs.image-tag }}
 
     strategy:
-      matrix: *utoss-risc-v-matrix
+      matrix: &utoss-risc-v-fpga-matrix
+        config: *utoss-risc-v-configs
+        seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
     steps:
       - name: Checkout code
@@ -338,24 +340,25 @@ jobs:
         run: cd envs/de1-soc/poc && make
 
       - name: Build and run DE1-SoC testbench
+        if: matrix.seed == 1
         run: cd envs/de1-soc && make
 
-      - name: Synthesize
+      - name: Synthesize (seed ${{ matrix.seed }})
         id: synthesize
-        run: cd envs/de1-soc/quartus && make synthesize UTOSS_RISCV_CONFIG=${{ matrix.config }}
+        run: cd envs/de1-soc/quartus && make synthesize UTOSS_RISCV_CONFIG=${{ matrix.config }} PNR_SEED=${{ matrix.seed }}
 
       - name: Gather metrics
         run: cd envs/de1-soc/quartus && make pretty-metrics
 
       - name: Draw placement figures
         id: images
-        if: steps.synthesize.outcome == 'success'
+        if: matrix.seed == 1 && steps.synthesize.outcome == 'success'
         run: cd envs/de1-soc/quartus && make images UTOSS_RISCV_CONFIG=${{ matrix.config }}
 
       # the figures CI drew are committed to internal PRs by the image-update job below
       - name: Upload placement figures
         uses: actions/upload-artifact@v4
-        if: always() && steps.images.outcome == 'success'
+        if: always() && matrix.seed == 1 && steps.images.outcome == 'success'
         with:
           name: de1-soc-images-${{ matrix.config }}
           path: envs/de1-soc/quartus/images/${{ matrix.config }}/*.png
@@ -363,7 +366,7 @@ jobs:
 
       - name: Upload VCD file
         uses: actions/upload-artifact@v4
-        if: steps.build-poc.outcome == 'success'
+        if: matrix.seed == 1 && steps.build-poc.outcome == 'success'
         with:
           name: de1-soc-tb-vcd-${{ matrix.config }}
           path: envs/de1-soc/top_tb.vcd
@@ -371,26 +374,66 @@ jobs:
 
       - name: Upload SOF
         uses: actions/upload-artifact@v4
-        if: steps.synthesize.outcome == 'success'
+        if: matrix.seed == 1 && steps.synthesize.outcome == 'success'
         with:
           name: de1-soc-sof-${{ matrix.config }}
           path: envs/de1-soc/quartus/output_files/utoss-risc-v.sof
 
-      - name: Upload Quartus reports
+      - name: Upload Quartus reports (seed ${{ matrix.seed }})
         uses: actions/upload-artifact@v4
         if: steps.synthesize.outcome == 'success'
         with:
-          name: de1-soc-quartus-reports-${{ matrix.config }}
+          name: de1-soc-quartus-reports-${{ matrix.config }}-seed-${{ matrix.seed }}
           path: |
             envs/de1-soc/quartus/output_files/utoss-risc-v.sta.summary
             envs/de1-soc/quartus/output_files/utoss-risc-v.fit.summary
             envs/de1-soc/quartus/metrics/fitter_utilization.csv
             envs/de1-soc/quartus/metrics/fitter_utilization.pretty.txt
+          retention-days: 1
+
+  de1-soc-reports:
+    timeout-minutes: 10
+    needs: de1-soc
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix: *utoss-risc-v-matrix
+
+    steps:
+      - name: Download per-seed Quartus reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: de1-soc-quartus-reports-${{ matrix.config }}-seed-*
+          path: raw-reports
+
+      - name: Organize per-seed Quartus reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          count=0
+          for dir in raw-reports/de1-soc-quartus-reports-${{ matrix.config }}-seed-*; do
+            [ -d "$dir" ] || continue
+            seed="${dir##*-seed-}"
+            mv "$dir" "reports/seed-${seed}"
+            count=$((count + 1))
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "ERROR: No per-seed DE1-SoC reports found for ${{ matrix.config }}" >&2
+            exit 1
+          fi
+          echo "Bundled $count DE1-SoC seed report(s) for ${{ matrix.config }}"
+
+      - name: Upload bundled Quartus reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: de1-soc-quartus-reports-${{ matrix.config }}
+          path: reports/
           retention-days: 7
 
   de1-soc-synthesis-metrics-diff:
     timeout-minutes: 10
-    needs: de1-soc
+    needs: de1-soc-reports
     # dont run this on fork PRs; this will fail to permission issues when posting a comment; i don't
     # understand exactly the permission mechanism that prohibits this so will need to look into this
     # further down the road;
@@ -453,7 +496,7 @@ jobs:
       image: ${{ needs.select_ci_image.outputs.image-tag }}
 
     strategy:
-      matrix: *utoss-risc-v-matrix
+      matrix: *utoss-risc-v-fpga-matrix
 
     steps:
       - name: Checkout code
@@ -464,24 +507,25 @@ jobs:
         run: cd envs/ecp5/poc && make
 
       - name: Build and run ECP5 testbench
+        if: matrix.seed == 1
         run: cd envs/ecp5 && make UTOSS_RISCV_CONFIG=${{ matrix.config }}
 
-      - name: Synthesize and place & route
+      - name: Synthesize and place & route (seed ${{ matrix.seed }})
         id: synthesize
-        run: cd envs/ecp5/trellis && make synthesize UTOSS_RISCV_CONFIG=${{ matrix.config }}
+        run: cd envs/ecp5/trellis && make synthesize UTOSS_RISCV_CONFIG=${{ matrix.config }} PNR_SEED=${{ matrix.seed }}
 
       - name: Gather metrics
         run: cd envs/ecp5/trellis && make pretty-metrics
 
       - name: Draw placement figures
         id: images
-        if: steps.synthesize.outcome == 'success'
+        if: matrix.seed == 1 && steps.synthesize.outcome == 'success'
         run: cd envs/ecp5/trellis && make images UTOSS_RISCV_CONFIG=${{ matrix.config }}
 
       # the figures CI drew are committed to internal PRs by the image-update job below
       - name: Upload placement figures
         uses: actions/upload-artifact@v4
-        if: always() && steps.images.outcome == 'success'
+        if: always() && matrix.seed == 1 && steps.images.outcome == 'success'
         with:
           name: ecp5-images-${{ matrix.config }}
           path: envs/ecp5/trellis/images/${{ matrix.config }}/*.png
@@ -489,7 +533,7 @@ jobs:
 
       - name: Upload VCD file
         uses: actions/upload-artifact@v4
-        if: steps.build-poc.outcome == 'success'
+        if: matrix.seed == 1 && steps.build-poc.outcome == 'success'
         with:
           name: ecp5-tb-vcd-${{ matrix.config }}
           path: envs/ecp5/top_tb.vcd
@@ -497,26 +541,66 @@ jobs:
 
       - name: Upload bitstream
         uses: actions/upload-artifact@v4
-        if: steps.synthesize.outcome == 'success'
+        if: matrix.seed == 1 && steps.synthesize.outcome == 'success'
         with:
           name: ecp5-bitstream-${{ matrix.config }}
           path: envs/ecp5/trellis/out/utoss-risc-v.bit
 
-      - name: Upload ECP5 reports
+      - name: Upload ECP5 reports (seed ${{ matrix.seed }})
         uses: actions/upload-artifact@v4
         if: steps.synthesize.outcome == 'success'
         with:
-          name: ecp5-reports-${{ matrix.config }}
+          name: ecp5-reports-${{ matrix.config }}-seed-${{ matrix.seed }}
           path: |
             envs/ecp5/trellis/metrics/pnr_summary.txt
             envs/ecp5/trellis/metrics/pnr_utilization.csv
             envs/ecp5/trellis/metrics/pnr_utilization.pretty.txt
             envs/ecp5/trellis/metrics/timing_summary.txt
+          retention-days: 1
+
+  ecp5-reports:
+    timeout-minutes: 10
+    needs: ecp5
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix: *utoss-risc-v-matrix
+
+    steps:
+      - name: Download per-seed ECP5 reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ecp5-reports-${{ matrix.config }}-seed-*
+          path: raw-reports
+
+      - name: Organize per-seed ECP5 reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          count=0
+          for dir in raw-reports/ecp5-reports-${{ matrix.config }}-seed-*; do
+            [ -d "$dir" ] || continue
+            seed="${dir##*-seed-}"
+            mv "$dir" "reports/seed-${seed}"
+            count=$((count + 1))
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "ERROR: No per-seed ECP5 reports found for ${{ matrix.config }}" >&2
+            exit 1
+          fi
+          echo "Bundled $count ECP5 seed report(s) for ${{ matrix.config }}"
+
+      - name: Upload bundled ECP5 reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: ecp5-reports-${{ matrix.config }}
+          path: reports/
           retention-days: 7
 
   ecp5-synthesis-metrics-diff:
     timeout-minutes: 10
-    needs: ecp5
+    needs: ecp5-reports
     if: >
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event_name == 'pull_request'

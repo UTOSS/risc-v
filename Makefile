@@ -284,6 +284,7 @@ METRICS_DIFF_SCRIPT := scripts/metrics/metrics_diff.py
 METRICS_BASE_REF    ?=
 METRICS_CONFIGS     ?= RV32I RV32IZbb_Zbkb RV32IZicsr
 METRICS_TARGETS     ?= de1-soc ecp5 hardening benchmarks
+METRICS_SEEDS       ?= 1
 METRICS_DIFF_OUT    ?= metrics-diff.md
 
 BASE_DIR       ?= base-reports
@@ -333,6 +334,7 @@ metrics-diff:
 	METRICS_BASE_REF="$(METRICS_BASE_REF)" \
 	METRICS_CONFIGS="$(METRICS_CONFIGS)" \
 	METRICS_TARGETS="$(METRICS_TARGETS)" \
+	METRICS_SEEDS="$(METRICS_SEEDS)" \
 	METRICS_DIFF_OUT="$(METRICS_DIFF_OUT)" \
 		bash scripts/metrics/run_local_metrics_diff.sh
 
