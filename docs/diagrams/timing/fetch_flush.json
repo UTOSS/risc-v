@@ -1,29 +1,173 @@
-{ "signal": [
-    { "name": "clk", "wave": "p........" },
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "p......"
+    },
     {},
-    [ "ex_to_if",
-      { "name": "pc_src",    "wave": "=....==..", "data": ["INCREMENT", "ALU_RESULT", "INCREMENT"] },
-      { "name": "pc_target", "wave": "x....=x..", "data": ["0x40"] }
+    [
+      "ex_to_if",
+      {
+        "name": "pc_src",
+        "wave": "=..==..",
+        "data": [
+          "INCREMENT",
+          "ALU_RESULT",
+          "INCREMENT"
+        ]
+      },
+      {
+        "name": "pc_target",
+        "wave": "x..=x..",
+        "data": [
+          "0x130"
+        ],
+        "node": "...a..."
+      }
     ],
     {},
-    { "name": "flush_f", "wave": "0....1.0." },
+    {
+      "name": "flush_f",
+      "wave": "0..1.0."
+    },
     {},
-    [ "PC",
-      { "name": "pc_next", "wave": "=========", "data": ["0x04", "0x08", "0x0C", "0x10", "0x14", "0x40", "0x44", "0x48", "0x4C"] },
-      { "name": "pc_cur",  "wave": "=========", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x40", "0x44", "0x48"] },
-      { "name": "pc_prev", "wave": "x========", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x40", "0x44"] }
+    [
+      "PC",
+      {
+        "name": "pc_next",
+        "wave": "=======",
+        "data": [
+          "0x118",
+          "0x11c",
+          "0x120",
+          "0x130",
+          "0x134",
+          "0x138",
+          "0x13c"
+        ]
+      },
+      {
+        "name": "pc_cur",
+        "wave": "=======",
+        "data": [
+          "0x114",
+          "0x118",
+          "0x11c",
+          "0x120",
+          "0x130",
+          "0x134",
+          "0x138"
+        ],
+        "node": "....b.."
+      },
+      {
+        "name": "pc_prev",
+        "wave": "=======",
+        "data": [
+          "0x110",
+          "0x114",
+          "0x118",
+          "0x11c",
+          "0x120",
+          "0x130",
+          "0x134"
+        ]
+      }
     ],
     {},
-    { "name": "imem address", "wave": "=========", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x40", "0x44", "0x48"] },
-    { "name": "imem data",    "wave": "x========", "data": ["instr[0x00]", "instr[0x04]", "branch[0x08]", "instr[0x0C]", "instr[0x10]", "instr[0x14]", "instr[0x40]", "instr[0x44]"] },
+    {
+      "name": "imem address",
+      "wave": "=======",
+      "data": [
+        "0x114",
+        "0x118",
+        "0x11c",
+        "0x120",
+        "0x130",
+        "0x134",
+        "0x138"
+      ],
+      "node": "....c.."
+    },
+    {
+      "name": "imem data",
+      "wave": "=======",
+      "data": [
+        "bne x1,x2,+32",
+        "beq x1,x2,+28",
+        "li x31,999",
+        "li x31,888",
+        "li x31,850",
+        "jal x5,+32",
+        "li x31,777"
+      ],
+      "node": ".....d."
+    },
     {},
-    [ "if_to_id",
-      { "name": "pc_cur",      "wave": "x========", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x40", "0x44"] },
-      { "name": "instruction", "wave": "x========", "data": ["instr[0x00]", "instr[0x04]", "branch[0x08]", "instr[0x0C]", "instr[0x10]", "instr[0x14]", "instr[0x40]", "instr[0x44]"] }
+    [
+      "if_to_id",
+      {
+        "name": "pc_cur",
+        "wave": "=======",
+        "data": [
+          "0x110",
+          "0x114",
+          "0x118",
+          "0x11c",
+          "0x120",
+          "0x130",
+          "0x134"
+        ]
+      },
+      {
+        "name": "instruction",
+        "wave": "=======",
+        "data": [
+          "bne x1,x2,+32",
+          "beq x1,x2,+28",
+          "li x31,999",
+          "li x31,888",
+          "li x31,850",
+          "jal x5,+32",
+          "li x31,777"
+        ]
+      }
     ],
     {},
-    { "name": "IF/ID register", "wave": "x.=======", "data": ["instr[0x00]", "instr[0x04]", "branch[0x08]", "instr[0x0C]", "flushed", "flushed", "instr[0x40]"] }
+    {
+      "name": "IF/ID register",
+      "wave": "=====.=",
+      "data": [
+        "nop",
+        "bne x1,x2,+32",
+        "beq x1,x2,+28",
+        "li x31,999",
+        "flushed",
+        "jal x5,+32"
+      ]
+    },
+    {
+      "name": "ID/EX register",
+      "wave": "=====.=",
+      "data": [
+        "li x3,0x170",
+        "nop",
+        "bne x1,x2,+32",
+        "beq x1,x2,+28",
+        "flushed",
+        "bubble"
+      ]
+    }
   ],
-  "head": { "text": "Fetch stage flush: the branch at 0x08 is taken to 0x40 when it reaches execute (cycle 5)", "tick": 0 },
-  "config": { "hscale": 3 }
+  "edge": [
+    "a~>b redirect",
+    "c~>d target fetched"
+  ],
+  "head": {
+    "text": "Fetch stage flush: taken beq x1,x2,+28 redirects PC from 0x120 to 0x130 and flushes IF/ID for two cycles",
+    "tick": 0
+  },
+  "config": {
+    "hscale": 4
+  }
 }

@@ -83,7 +83,7 @@ SRCS := $(sort $(shell find $(SRC_DIR) -not -path "*/build/*" \( -name "*.sv" -o
         $(sort $(shell find $(ENVS_DIR)/$(ENV) -not -path "*/out/*" -not -path "*/build/*" \( -name "*.sv" -o -name "*.v" \)))
 
 TB_SRCS := $(sort $(shell find $(TB_DIR) -not -path "*/out/*" -not -path "*/build/*" -not -path "*/vcd/*" -name "*_tb.sv"))
-TB_UTILS := $(TB_DIR)/utils.svh
+TB_UTILS := $(TB_DIR)/utils.svh $(TB_DIR)/wavedrom.svh
 TB_BINS := $(patsubst %.sv, $(TB_OUT_DIR)/%_sim, $(notdir $(TB_SRCS)))
 TB_VCD_BASE_PATH := $(TB_DIR)/vcd
 

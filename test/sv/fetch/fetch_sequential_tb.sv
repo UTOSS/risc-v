@@ -1,6 +1,7 @@
 `include "src/timescale.svh"
 
 `include "test/sv/utils.svh"
+`include "test/sv/wavedrom.svh"
 
 // Verifies fetch_stage boot from non-zero BOOT_ADDR, 1-cycle synchronous imem
 // startup bubble (no double-fetch), and sequential PC/instruction streaming
@@ -109,5 +110,31 @@ module fetch_sequential_tb;
   end
 
   `SETUP_VCD_DUMP(fetch_sequential_tb)
+
+  `WAVEDROM_BEGIN("fetch_pc_timing", "RV32I", "fetch_sequential_tb.clk", 0, 6,
+                  "Fetch stage: STATE__START masks initial imem lag and pc_prev aligns PC with synchronous memory", 4)
+    `WD_CLK("clk")
+    `WD_SPACER
+    `WD_ENUM("cur_state", "fetch_sequential_tb.uut.core.u_fetch_stage.cur_state",
+             "{ \"0\": \"START\", \"1\": \"SEND_TO_DECODE\", \"2\": \"STALL\" }")
+    `WD_SPACER
+    `WD_GROUP_BEGIN("PC")
+      `WD_HEX("pc_next", "fetch_sequential_tb.uut.core.u_fetch_stage.pc_next", 3)
+      `WD_HEX("pc_cur", "fetch_sequential_tb.uut.core.u_fetch_stage.pc_cur", 3)
+      `WD_HEX("pc_prev", "fetch_sequential_tb.uut.core.u_fetch_stage.pc_prev", 3)
+    `WD_GROUP_END
+    `WD_SPACER
+    `WD_HEX_NODE("imem address", "fetch_sequential_tb.uut.core.u_fetch_stage.imem__address", 3, "a......")
+    `WD_INSTR_NODE("imem data", "fetch_sequential_tb.uut.core.u_fetch_stage.imem__data", ".b.....")
+    `WD_SPACER
+    `WD_GROUP_BEGIN("if_to_id")
+      `WD_HEX("pc_cur", "fetch_sequential_tb.uut.core.u_fetch_stage.pc_prev", 3)
+      `WD_INSTR_NODE("instruction", "fetch_sequential_tb.uut.core.u_fetch_stage.instr", ".c.....")
+    `WD_GROUP_END
+    `WD_SPACER
+    `WD_INSTR_NODE("IF/ID register", "fetch_sequential_tb.uut.core.u_decode_stage.instruction", "..d....")
+    `WD_EDGE("a~>b 1-cycle sync lag")
+    `WD_EDGE("c~>d latched")
+  `WAVEDROM_END
 
 endmodule

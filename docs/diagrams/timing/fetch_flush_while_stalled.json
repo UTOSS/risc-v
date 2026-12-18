@@ -1,0 +1,169 @@
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "p........"
+    },
+    {},
+    [
+      "hazards",
+      {
+        "name": "stall_f",
+        "wave": "0.10..10.",
+        "node": "......e.."
+      },
+      {
+        "name": "flush_f",
+        "wave": "0.1.0....",
+        "node": "..a......"
+      }
+    ],
+    [
+      "FSM",
+      {
+        "name": "cur_state",
+        "wave": "=......==",
+        "data": [
+          "SEND_TO_DECODE",
+          "STALL",
+          "SEND_TO_DECODE"
+        ],
+        "node": ".......f."
+      },
+      {
+        "name": "next_state",
+        "wave": "=.....==.",
+        "data": [
+          "SEND_TO_DECODE",
+          "STALL",
+          "SEND_TO_DECODE"
+        ],
+        "node": "..b......"
+      }
+    ],
+    {},
+    [
+      "PC",
+      {
+        "name": "pc_next",
+        "wave": "=======.=",
+        "data": [
+          "0x10c",
+          "0x110",
+          "0x124",
+          "0x128",
+          "0x12c",
+          "0x130",
+          "0x134",
+          "0x138"
+        ],
+        "node": "..c......"
+      },
+      {
+        "name": "pc_cur",
+        "wave": "=======.=",
+        "data": [
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x124",
+          "0x128",
+          "0x12c",
+          "0x130",
+          "0x134"
+        ],
+        "node": "...d....."
+      },
+      {
+        "name": "pc_prev",
+        "wave": "=======.=",
+        "data": [
+          "0x104",
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x124",
+          "0x128",
+          "0x12c",
+          "0x130"
+        ]
+      }
+    ],
+    {},
+    {
+      "name": "imem data",
+      "wave": "========.",
+      "data": [
+        "jal x0,+32",
+        "csrrw x2,mscratch,x1",
+        "li x31,999",
+        "li x31,888",
+        "lw x4,0x180(x0)",
+        "add x5,x4,x1",
+        "addi x6,x5,3",
+        "nop"
+      ]
+    },
+    {
+      "name": "stalled_instr",
+      "wave": "=......=.",
+      "data": [
+        "bubble",
+        "addi x6,x5,3"
+      ]
+    },
+    {
+      "name": "if_to_id.instr",
+      "wave": "=======.=",
+      "data": [
+        "jal x0,+32",
+        "csrrw x2,mscratch,x1",
+        "li x31,999",
+        "li x31,888",
+        "lw x4,0x180(x0)",
+        "add x5,x4,x1",
+        "addi x6,x5,3",
+        "nop"
+      ]
+    },
+    {},
+    {
+      "name": "IF/ID register",
+      "wave": "====.==.=",
+      "data": [
+        "li x1,7",
+        "jal x0,+32",
+        "csrrw x2,mscratch,x1",
+        "flushed",
+        "lw x4,0x180(x0)",
+        "add x5,x4,x1",
+        "addi x6,x5,3"
+      ]
+    },
+    {
+      "name": "ID/EX register",
+      "wave": "====..===",
+      "data": [
+        "bubble",
+        "li x1,7",
+        "jal x0,+32",
+        "bubble",
+        "lw x4,0x180(x0)",
+        "bubble",
+        "add x5,x4,x1"
+      ]
+    }
+  ],
+  "edge": [
+    "a->b flush > stall",
+    "c~>d redirect",
+    "e->f post-redirect stall"
+  ],
+  "head": {
+    "text": "Flush overrides stall: jal x0,+32 in EX redirects 0x110->0x124 despite CSR stall at cycle 2, then lw stalls at cycle 6",
+    "tick": 0
+  },
+  "config": {
+    "hscale": 5
+  }
+}

@@ -1,6 +1,7 @@
 `include "src/timescale.svh"
 
 `include "test/sv/utils.svh"
+`include "test/sv/wavedrom.svh"
 
 // Verifies fetch_stage redirect & 2-cycle flush behavior on the full core:
 //   - Not-taken branch (fall-through, no flush)
@@ -88,40 +89,45 @@ module fetch_redirect_tb;
     redirects_seen = 0;
     flushes_seen   = 0;
 
-    // 0x100..0x114: setup & not-taken BNE, then taken BEQ -> 0x124
+    // 0x100..0x114: setup & not-taken BNE, then taken BEQ -> 0x130
     uut.u_memory.M[0]  = enc_addi(5'd1, 5'd0, 12'd5);      // 0x100: x1 = 5
     uut.u_memory.M[1]  = enc_addi(5'd2, 5'd0, 12'd5);      // 0x104: x2 = 5
-    uut.u_memory.M[2]  = enc_addi(5'd3, 5'd0, 12'h160);    // 0x108: x3 = 0x160 (jalr/mtvec target)
+    uut.u_memory.M[2]  = enc_addi(5'd3, 5'd0, 12'h170);    // 0x108: x3 = 0x170 (jalr/mtvec target)
 `ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
-    uut.u_memory.M[3]  = enc_csrrw(5'd0, CSR_MTVEC, 5'd3); // 0x10c: mtvec = 0x160
+    uut.u_memory.M[3]  = enc_csrrw(5'd0, CSR_MTVEC, 5'd3); // 0x10c: mtvec = 0x170
 `else
     uut.u_memory.M[3]  = 32'h0000_0013;                    // 0x10c: nop
 `endif
     uut.u_memory.M[4]  = enc_bne (5'd1, 5'd2, 13'h20);     // 0x110: not taken (fall through)
-    uut.u_memory.M[5]  = enc_beq (5'd1, 5'd2, 13'h10);     // 0x114: taken -> 0x124
+    uut.u_memory.M[5]  = enc_beq (5'd1, 5'd2, 13'h1c);     // 0x114: taken -> 0x130
     uut.u_memory.M[6]  = enc_addi(5'd31, 5'd0, 12'd999);   // 0x118: wrong-path poison
     uut.u_memory.M[7]  = enc_addi(5'd31, 5'd0, 12'd888);   // 0x11c: wrong-path poison
-    uut.u_memory.M[8]  = 32'h0000_0013;                    // 0x120: nop
+    uut.u_memory.M[8]  = enc_addi(5'd31, 5'd0, 12'd850);   // 0x120: wrong-path poison
+    uut.u_memory.M[9]  = enc_addi(5'd31, 5'd0, 12'd800);   // 0x124: fall-through trap if mux fails
 
-    // 0x124: JAL -> 0x140
-    uut.u_memory.M[9]  = enc_jal (5'd5, 21'h1c);           // 0x124: x5 = 0x128, jump -> 0x140
-    uut.u_memory.M[10] = enc_addi(5'd31, 5'd0, 12'd777);   // 0x128: wrong-path poison
-    uut.u_memory.M[11] = enc_addi(5'd31, 5'd0, 12'd666);   // 0x12c: wrong-path poison
+    // 0x130: JAL -> 0x150
+    uut.u_memory.M[12] = enc_jal (5'd5, 21'h20);           // 0x130: x5 = 0x134, jump -> 0x150
+    uut.u_memory.M[13] = enc_addi(5'd31, 5'd0, 12'd777);   // 0x134: wrong-path poison
+    uut.u_memory.M[14] = enc_addi(5'd31, 5'd0, 12'd666);   // 0x138: wrong-path poison
+    uut.u_memory.M[15] = enc_addi(5'd31, 5'd0, 12'd650);   // 0x13c: wrong-path poison
+    uut.u_memory.M[16] = enc_addi(5'd31, 5'd0, 12'd600);   // 0x140: fall-through trap
 
-    // 0x140: ECALL (if Zicsr) or JALR -> 0x160
+    // 0x150: ECALL (if Zicsr) or JALR -> 0x170
 `ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
-    uut.u_memory.M[16] = 32'h0000_0073;                    // 0x140: ecall -> mtvec (0x160)
+    uut.u_memory.M[20] = 32'h0000_0073;                    // 0x150: ecall -> mtvec (0x170)
 `else
-    uut.u_memory.M[16] = enc_jalr(5'd6, 5'd3, 12'd0);      // 0x140: x6 = 0x144, jump -> 0x160
+    uut.u_memory.M[20] = enc_jalr(5'd6, 5'd3, 12'd0);      // 0x150: x6 = 0x154, jump -> 0x170
 `endif
-    uut.u_memory.M[17] = enc_addi(5'd31, 5'd0, 12'd555);   // 0x144: wrong-path poison
-    uut.u_memory.M[18] = enc_addi(5'd31, 5'd0, 12'd444);   // 0x148: wrong-path poison
+    uut.u_memory.M[21] = enc_addi(5'd31, 5'd0, 12'd555);   // 0x154: wrong-path poison
+    uut.u_memory.M[22] = enc_addi(5'd31, 5'd0, 12'd444);   // 0x158: wrong-path poison
+    uut.u_memory.M[23] = enc_addi(5'd31, 5'd0, 12'd450);   // 0x15c: wrong-path poison
+    uut.u_memory.M[24] = enc_addi(5'd31, 5'd0, 12'd400);   // 0x160: fall-through trap
 
-    // 0x160: handler / final landing pad
-    uut.u_memory.M[24] = enc_addi(5'd7, 5'd0, 12'd77);     // 0x160: x7 = 77
-    uut.u_memory.M[25] = enc_addi(5'd8, 5'd7, 12'd23);     // 0x164: x8 = 100
-    uut.u_memory.M[26] = 32'h0000_0013;                    // 0x168: nop
-    uut.u_memory.M[27] = 32'h0000_0013;                    // 0x16c: nop
+    // 0x170: handler / final landing pad
+    uut.u_memory.M[28] = enc_addi(5'd7, 5'd0, 12'd77);     // 0x170: x7 = 77
+    uut.u_memory.M[29] = enc_addi(5'd8, 5'd7, 12'd23);     // 0x174: x8 = 100
+    uut.u_memory.M[30] = 32'h0000_0013;                    // 0x178: nop
+    uut.u_memory.M[31] = 32'h0000_0013;                    // 0x17c: nop
 
     // Boot reset
     step_cycle(`TRUE);
@@ -148,7 +154,7 @@ module fetch_redirect_tb;
 
     // Wrong-path poison register x31 must remain untouched; landing-pad regs must commit.
     `assert_equal(uut.core.u_decode_stage.RegFile.RFMem[31], 32'd0)
-    `assert_equal(uut.core.u_decode_stage.RegFile.RFMem[5],  32'h0000_0128)
+    `assert_equal(uut.core.u_decode_stage.RegFile.RFMem[5],  32'h0000_0134)
     `assert_equal(uut.core.u_decode_stage.RegFile.RFMem[7],  32'd77)
     `assert_equal(uut.core.u_decode_stage.RegFile.RFMem[8],  32'd100)
 
@@ -175,5 +181,43 @@ module fetch_redirect_tb;
   end
 
   `SETUP_VCD_DUMP(fetch_redirect_tb)
+
+  `WAVEDROM_BEGIN("fetch_flush", "RV32I", "fetch_redirect_tb.clk", 5, 11,
+                  "Fetch stage flush: taken beq x1,x2,+28 redirects PC from 0x120 to 0x130 and flushes IF/ID for two cycles", 4)
+    `WD_CLK("clk")
+    `WD_SPACER
+    `WD_GROUP_BEGIN("ex_to_if")
+      `WD_ENUM("pc_src", "fetch_redirect_tb.uut.core.u_execute_stage.pc_src",
+               "{ \"0\": \"INCREMENT\", \"1\": \"ALU_RESULT\", \"2\": \"MTVEC\" }")
+      `WD_HEX_WHEN_NZ_NODE("pc_target", "fetch_redirect_tb.uut.core.u_execute_stage.pc_target", 3,
+                           "fetch_redirect_tb.uut.core.u_execute_stage.pc_src", "...a...")
+    `WD_GROUP_END
+    `WD_SPACER
+    `WD_BIT("flush_f", "fetch_redirect_tb.uut.core.flush_f")
+    `WD_SPACER
+    `WD_GROUP_BEGIN("PC")
+      `WD_HEX("pc_next", "fetch_redirect_tb.uut.core.u_fetch_stage.pc_next", 3)
+      `WD_HEX_NODE("pc_cur", "fetch_redirect_tb.uut.core.u_fetch_stage.pc_cur", 3, "....b..")
+      `WD_HEX("pc_prev", "fetch_redirect_tb.uut.core.u_fetch_stage.pc_prev", 3)
+    `WD_GROUP_END
+    `WD_SPACER
+    `WD_HEX_NODE("imem address", "fetch_redirect_tb.uut.core.u_fetch_stage.imem__address", 3, "....c..")
+    `WD_INSTR_NODE("imem data", "fetch_redirect_tb.uut.core.u_fetch_stage.imem__data", ".....d.")
+    `WD_SPACER
+    `WD_GROUP_BEGIN("if_to_id")
+      `WD_HEX("pc_cur", "fetch_redirect_tb.uut.core.u_fetch_stage.pc_prev", 3)
+      `WD_INSTR("instruction", "fetch_redirect_tb.uut.core.u_fetch_stage.instr")
+    `WD_GROUP_END
+    `WD_SPACER
+    `WD_INSTR_FLUSH("IF/ID register", "fetch_redirect_tb.uut.core.u_decode_stage.instruction",
+                    "fetch_redirect_tb.uut.core.flush_f", "flushed")
+    `WD_PIPE_INSTR("ID/EX register",
+                   "fetch_redirect_tb.uut.core.u_decode_stage.instruction",
+                   "fetch_redirect_tb.uut.core.u_hazard_unit.flush_e",
+                   "fetch_redirect_tb.uut.core.u_hazard_unit.stall_e",
+                   "fetch_redirect_tb.reset", "flushed")
+    `WD_EDGE("a~>b redirect")
+    `WD_EDGE("c~>d target fetched")
+  `WAVEDROM_END
 
 endmodule

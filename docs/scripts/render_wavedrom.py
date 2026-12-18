@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Render a WaveDrom JSON file to SVG styled for dark backgrounds.
 
-Data slots get no fill; text, waveform lines, arrows and group brackets are drawn in white.
-Node marker labels (the letters used to anchor edges) are removed.
+Data slots get no fill; text, waveform lines and group brackets are drawn in light gray,
+while extra edge annotation arrows and labels are highlighted in red.
+Node marker labels (the 1-char letters used to anchor edges) are removed.
 
 Usage: render_wavedrom.py <input.json> <output.svg>
 Normally run through `make timing` in docs/ (or `make timing_diagrams` at the repo root).
@@ -14,20 +15,45 @@ import sys
 
 import wavedrom
 
-FG = "#fff"
+FG = "#adbac7"
+ANNOT = "#f85149"
 
 
 def restyle(svg: str) -> str:
     # Data slot fills (.s5, .s7 - .s14) -> transparent
     svg = re.sub(r"(\.s(?:5|7|8|9|10|11|12|13|14)\{[^}]*?)fill:#[0-9a-fA-F]+", r"\1fill:none", svg)
-    # Black / accent-blue strokes and fills -> foreground
+    # Black / accent-blue strokes and fills -> foreground (keeps group brackets white)
     svg = re.sub(r"(stroke|fill):#(?:000|0041c4)\b", rf"\1:{FG}", svg)
     svg = svg.replace('fill="#000"', f'fill="{FG}"')
     # Default text colour, signal names (.info) and tick numbers (.muted)
     svg = svg.replace("text{font-size:11pt;", f"text{{fill:{FG};font-size:11pt;", 1)
     svg = re.sub(r"\.(info|muted)\{fill:#[0-9a-fA-F]+\}", rf".\1{{fill:{FG}}}", svg)
-    # Drop edge-node marker labels: <g transform=...><rect style="fill:#FFF;" .../><text ...>x</text></g>
-    svg = re.sub(r'<g transform="translate\([^)]*\)"><rect [^>]*fill:#FFF;[^>]*/><text[^>]*>.*?</text></g>', "", svg)
+    # Drop 1-char edge-node anchor labels (e.g. 'a', 'b')
+    svg = re.sub(
+        r'<g transform="translate\([^)]*\)"><rect [^>]*fill:#FFF;[^>]*/><text[^>]*>(?:<tspan>)?.(?:</tspan>)?</text></g>',
+        "",
+        svg,
+    )
+    # Style extra edge annotations (arrows, arrowheads, and multi-char labels) in red
+    has_arcs = bool(re.search(r'<g id="wavearcs_0">.+?</g><g id="wavegaps_0">', svg))
+    if has_arcs:
+        svg = re.sub(
+            r'(<marker id="arrow(?:head|tail)"[^>]*?style="fill:)[^"]+(")',
+            rf"\1{ANNOT}\2",
+            svg,
+        )
+        svg = re.sub(
+            r'(<g id="wavearcs_0">)(.+?)(</g><g id="wavegaps_0">)',
+            lambda m: (
+                m.group(1)
+                + m.group(2)
+                .replace(f"stroke:{FG}", f"stroke:{ANNOT}")
+                .replace('fill:#FFF;', 'fill:#0d1117;fill-opacity:0.85;')
+                .replace('<text style="', f'<text style="fill:{ANNOT};font-weight:bold;')
+                + m.group(3)
+            ),
+            svg,
+        )
     return pad_bottom(center_transitions(svg))
 
 

@@ -1,6 +1,7 @@
 `include "src/timescale.svh"
 
 `include "test/sv/utils.svh"
+`include "test/sv/wavedrom.svh"
 
 // Verifies fetch_stage stall behavior on the full core:
 //   - 1-cycle load-use stall (lw -> add)
@@ -166,5 +167,42 @@ module fetch_stall_tb;
   end
 
   `SETUP_VCD_DUMP(fetch_stall_tb)
+
+  `WAVEDROM_BEGIN("fetch_stall", "RV32I", "fetch_stall_tb.clk", 2, 8,
+                  "Fetch stage stall: lw x2,0(x10) in EX stalls add x3,x2,x1 in ID (cycle 3) and holds stalled_instr in STALL", 4)
+    `WD_CLK("clk")
+    `WD_SPACER
+    `WD_BIT_NODE("stall_f", "fetch_stall_tb.uut.core.stall_f", "...a...")
+    `WD_GROUP_BEGIN("FSM")
+      `WD_ENUM_NODE("cur_state", "fetch_stall_tb.uut.core.u_fetch_stage.cur_state",
+                    "{ \"0\": \"START\", \"1\": \"SEND_TO_DECODE\", \"2\": \"STALL\" }", "....b..")
+      `WD_ENUM("next_state", "fetch_stall_tb.uut.core.u_fetch_stage.next_state",
+               "{ \"0\": \"START\", \"1\": \"SEND_TO_DECODE\", \"2\": \"STALL\" }")
+    `WD_GROUP_END
+    `WD_SPACER
+    `WD_GROUP_BEGIN("PC")
+      `WD_HEX("pc_next", "fetch_stall_tb.uut.core.u_fetch_stage.pc_next", 3)
+      `WD_HEX("pc_cur", "fetch_stall_tb.uut.core.u_fetch_stage.pc_cur", 3)
+      `WD_HEX("pc_prev", "fetch_stall_tb.uut.core.u_fetch_stage.pc_prev", 3)
+    `WD_GROUP_END
+    `WD_SPACER
+    `WD_HEX("imem address", "fetch_stall_tb.uut.core.u_fetch_stage.imem__address", 3)
+    `WD_INSTR_NODE("imem data", "fetch_stall_tb.uut.core.u_fetch_stage.imem__data", "...c...")
+    `WD_INSTR_NODE("stalled_instr", "fetch_stall_tb.uut.core.u_fetch_stage.stalled_instr", "....d..")
+    `WD_SPACER
+    `WD_GROUP_BEGIN("if_to_id")
+      `WD_HEX("pc_cur", "fetch_stall_tb.uut.core.u_fetch_stage.pc_prev", 3)
+      `WD_INSTR("instruction", "fetch_stall_tb.uut.core.u_fetch_stage.instr")
+    `WD_GROUP_END
+    `WD_SPACER
+    `WD_INSTR("IF/ID register", "fetch_stall_tb.uut.core.u_decode_stage.instruction")
+    `WD_PIPE_INSTR("ID/EX register",
+                   "fetch_stall_tb.uut.core.u_decode_stage.instruction",
+                   "fetch_stall_tb.uut.core.u_hazard_unit.flush_e",
+                   "fetch_stall_tb.uut.core.u_hazard_unit.stall_e",
+                   "fetch_stall_tb.reset", "bubble")
+    `WD_EDGE("a->b enter STALL")
+    `WD_EDGE("c~>d skid latch")
+  `WAVEDROM_END
 
 endmodule
