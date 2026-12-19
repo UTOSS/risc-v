@@ -1,20 +1,143 @@
-{ "signal": [
-    { "name": "clk", "wave": "p......" },
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "p......"
+    },
     {},
-    [ "PC",
-      { "name": "pc_next", "wave": "=======", "data": ["0x04", "0x08", "0x0C", "0x10", "0x14", "0x18", "0x1C"] },
-      { "name": "pc_cur",  "wave": "=======", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x18"] },
-      { "name": "pc_prev", "wave": "x======", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14"] }
+    {
+      "name": "cur_state",
+      "wave": "==.....",
+      "data": [
+        "START",
+        "SEND_TO_DECODE"
+      ]
+    },
+    {},
+    [
+      "PC",
+      {
+        "name": "pc_next",
+        "wave": "=======",
+        "data": [
+          "0x104",
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x114",
+          "0x118",
+          "0x11c"
+        ]
+      },
+      {
+        "name": "pc_cur",
+        "wave": "=======",
+        "data": [
+          "0x100",
+          "0x104",
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x114",
+          "0x118"
+        ]
+      },
+      {
+        "name": "pc_prev",
+        "wave": "=.=====",
+        "data": [
+          "0x100",
+          "0x104",
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x114"
+        ]
+      }
     ],
     {},
-    { "name": "imem address", "wave": "=======", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x18"] },
-    { "name": "imem data",    "wave": "x======", "data": ["instr[0x00]", "instr[0x04]", "instr[0x08]", "instr[0x0C]", "instr[0x10]", "instr[0x14]"] },
+    {
+      "name": "imem address",
+      "wave": "=======",
+      "data": [
+        "0x100",
+        "0x104",
+        "0x108",
+        "0x10c",
+        "0x110",
+        "0x114",
+        "0x118"
+      ],
+      "node": "a......"
+    },
+    {
+      "name": "imem data",
+      "wave": "=======",
+      "data": [
+        "bubble",
+        "li x1,1",
+        "li x2,2",
+        "li x3,3",
+        "add x4,x1,x2",
+        "add x5,x3,x4",
+        "addi x6,x5,10"
+      ],
+      "node": ".b....."
+    },
     {},
-    [ "if_to_id",
-      { "name": "pc_cur",      "wave": "x======", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14"] },
-      { "name": "instruction", "wave": "x======", "data": ["instr[0x00]", "instr[0x04]", "instr[0x08]", "instr[0x0C]", "instr[0x10]", "instr[0x14]"] }
-    ]
+    [
+      "if_to_id",
+      {
+        "name": "pc_cur",
+        "wave": "=.=====",
+        "data": [
+          "0x100",
+          "0x104",
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x114"
+        ]
+      },
+      {
+        "name": "instruction",
+        "wave": "=======",
+        "data": [
+          "bubble",
+          "li x1,1",
+          "li x2,2",
+          "li x3,3",
+          "add x4,x1,x2",
+          "add x5,x3,x4",
+          "addi x6,x5,10"
+        ],
+        "node": ".c....."
+      }
+    ],
+    {},
+    {
+      "name": "IF/ID register",
+      "wave": "=.=====",
+      "data": [
+        "bubble",
+        "li x1,1",
+        "li x2,2",
+        "li x3,3",
+        "add x4,x1,x2",
+        "add x5,x3,x4"
+      ],
+      "node": "..d...."
+    }
   ],
-  "head": { "text": "Fetch stage: pc_prev lines the PC up with the instruction read from synchronous memory", "tick": 0 },
-  "config": { "hscale": 3 }
+  "edge": [
+    "a~>b 1-cycle sync lag",
+    "c~>d latched"
+  ],
+  "head": {
+    "text": "Fetch stage: STATE__START masks initial imem lag and pc_prev aligns PC with synchronous memory",
+    "tick": 0
+  },
+  "config": {
+    "hscale": 4
+  }
 }

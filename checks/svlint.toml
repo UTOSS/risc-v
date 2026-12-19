@@ -5,7 +5,8 @@ option.textwidth = 100
 option.indent = 2
 option.exclude_paths = [
   "test/sv/utils.svh",
-] # this file contains a complex macro that svlint chokes on
+  "test/sv/wavedrom.svh",
+] # these files contain multiline macros that svlint chokes on
 
 # textrules.style_textwidth = true
 textrules.style_semicolon = true

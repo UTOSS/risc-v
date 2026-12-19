@@ -82,9 +82,9 @@ TB_DEFINES := -DTESTBENCH
 SRCS := $(sort $(shell find $(SRC_DIR) -not -path "*/build/*" \( -name "*.sv" -o -name "*.v" \))) \
         $(sort $(shell find $(ENVS_DIR)/$(ENV) -not -path "*/out/*" -not -path "*/build/*" \( -name "*.sv" -o -name "*.v" \)))
 
-TB_SRCS := $(wildcard $(TB_DIR)/*_tb.sv)
-TB_UTILS := $(TB_DIR)/utils.svh
-TB_BINS := $(patsubst $(TB_DIR)/%_tb.sv, $(TB_OUT_DIR)/%_tb_sim, $(TB_SRCS))
+TB_SRCS := $(sort $(shell find $(TB_DIR) -not -path "*/out/*" -not -path "*/build/*" -not -path "*/vcd/*" -name "*_tb.sv"))
+TB_UTILS := $(TB_DIR)/utils.svh $(TB_DIR)/wavedrom.svh
+TB_BINS := $(patsubst %.sv, $(TB_OUT_DIR)/%_sim, $(notdir $(TB_SRCS)))
 TB_VCD_BASE_PATH := $(TB_DIR)/vcd
 
 # ===========================
@@ -147,8 +147,10 @@ run_tb: build_tb
 		echo "\033[32mAll testbenches passed!\033[0m"; \
 	fi
 
+vpath %_tb.sv $(sort $(dir $(TB_SRCS)))
+
 # Pattern rule for building individual testbenches
-$(TB_OUT_DIR)/%_tb_sim: $(TB_DIR)/%_tb.sv $(TB_UTILS) $(SRCS)
+$(TB_OUT_DIR)/%_tb_sim: %_tb.sv $(TB_UTILS) $(SRCS)
 	@mkdir -p $(TB_OUT_DIR)
 	@mkdir -p $(TB_BUILD_DIR)/$(basename $(notdir $@))
 	$(VERILATOR) $(VERILATOR_FLAGS) $(TB_DEFINES) \
@@ -372,6 +374,15 @@ timing_diagrams:
 test_diagrams:
 	$(MAKE) -C docs test
 
+test_block_diagrams:
+	$(MAKE) -C docs test_block
+
+test_timing_diagrams:
+	$(MAKE) -C docs test_timing
+
+test_waves:
+	python3 -m unittest discover -s scripts/waves -p "test_*.py" -v
+
 
 # ===========================
 # Phony targets
@@ -382,5 +393,5 @@ test_diagrams:
         riscof_build_dut riscof_validateyaml riscof_clone_archtest \
         riscof_generate_testlist riscof_run \
         riscv_dv coremark embench \
-				diagrams block_diagrams timing_diagrams test_diagrams update_diagrams update_diagrmas \
+				diagrams block_diagrams timing_diagrams test_diagrams test_block_diagrams test_timing_diagrams test_waves update_diagrams update_diagrmas \
 				FORCE

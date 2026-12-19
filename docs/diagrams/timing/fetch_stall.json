@@ -1,30 +1,176 @@
-{ "signal": [
-    { "name": "clk", "wave": "p........" },
+{
+  "signal": [
+    {
+      "name": "clk",
+      "wave": "p......"
+    },
     {},
-    { "name": "stall_f", "wave": "0...10..." },
-    {},
-    [ "PC",
-      { "name": "pc_next", "wave": "=====.===", "data": ["0x04", "0x08", "0x0C", "0x10", "0x14", "0x18", "0x1C", "0x20"] },
-      { "name": "pc_cur",  "wave": "=====.===", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x18", "0x1C"] },
-      { "name": "pc_prev", "wave": "x====.===", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x18"] }
+    {
+      "name": "stall_f",
+      "wave": "0..10..",
+      "node": "...a..."
+    },
+    [
+      "FSM",
+      {
+        "name": "cur_state",
+        "wave": "=...==.",
+        "data": [
+          "SEND_TO_DECODE",
+          "STALL",
+          "SEND_TO_DECODE"
+        ],
+        "node": "....b.."
+      },
+      {
+        "name": "next_state",
+        "wave": "=..==..",
+        "data": [
+          "SEND_TO_DECODE",
+          "STALL",
+          "SEND_TO_DECODE"
+        ]
+      }
     ],
     {},
-    { "name": "imem address", "wave": "=====.===", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x18", "0x1C"] },
-    { "name": "imem data",    "wave": "x=====.==", "data": ["instr[0x00]", "load[0x04]", "use[0x08]", "instr[0x0C]", "instr[0x10]", "instr[0x14]", "instr[0x18]"] },
-    {},
-    [ "stalled",
-      { "name": "stalled_instr",       "wave": "x....=...", "data": ["instr[0x0C]"] },
-      { "name": "stalled_instr_valid", "wave": "0....10.." }
+    [
+      "PC",
+      {
+        "name": "pc_next",
+        "wave": "====.==",
+        "data": [
+          "0x10c",
+          "0x110",
+          "0x114",
+          "0x118",
+          "0x11c",
+          "0x120"
+        ]
+      },
+      {
+        "name": "pc_cur",
+        "wave": "====.==",
+        "data": [
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x114",
+          "0x118",
+          "0x11c"
+        ]
+      },
+      {
+        "name": "pc_prev",
+        "wave": "====.==",
+        "data": [
+          "0x104",
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x114",
+          "0x118"
+        ]
+      }
     ],
     {},
-    [ "if_to_id",
-      { "name": "pc_cur",      "wave": "x====.===", "data": ["0x00", "0x04", "0x08", "0x0C", "0x10", "0x14", "0x18"] },
-      { "name": "instruction", "wave": "x====.===", "data": ["instr[0x00]", "load[0x04]", "use[0x08]", "instr[0x0C]", "instr[0x10]", "instr[0x14]", "instr[0x18]"] }
+    {
+      "name": "imem address",
+      "wave": "====.==",
+      "data": [
+        "0x108",
+        "0x10c",
+        "0x110",
+        "0x114",
+        "0x118",
+        "0x11c"
+      ]
+    },
+    {
+      "name": "imem data",
+      "wave": "=====.=",
+      "data": [
+        "li x1,10",
+        "lw x2,0(x10)",
+        "add x3,x2,x1",
+        "mv x4,x3",
+        "nop",
+        "lw x5,4(x10)"
+      ],
+      "node": "...c..."
+    },
+    {
+      "name": "stalled_instr",
+      "wave": "=...=..",
+      "data": [
+        "bubble",
+        "mv x4,x3"
+      ],
+      "node": "....d.."
+    },
+    {},
+    [
+      "if_to_id",
+      {
+        "name": "pc_cur",
+        "wave": "====.==",
+        "data": [
+          "0x104",
+          "0x108",
+          "0x10c",
+          "0x110",
+          "0x114",
+          "0x118"
+        ]
+      },
+      {
+        "name": "instruction",
+        "wave": "====.==",
+        "data": [
+          "li x1,10",
+          "lw x2,0(x10)",
+          "add x3,x2,x1",
+          "mv x4,x3",
+          "nop",
+          "lw x5,4(x10)"
+        ]
+      }
     ],
     {},
-    { "name": "IF/ID register", "wave": "x.===.===", "data": ["instr[0x00]", "load[0x04]", "use[0x08]", "instr[0x0C]", "instr[0x10]", "instr[0x14]"] },
-    { "name": "ID/EX register", "wave": "x..======", "data": ["instr[0x00]", "load[0x04]", "bubble", "use[0x08]", "instr[0x0C]", "instr[0x10]"] }
+    {
+      "name": "IF/ID register",
+      "wave": "====.==",
+      "data": [
+        "li x10,0x180",
+        "li x1,10",
+        "lw x2,0(x10)",
+        "add x3,x2,x1",
+        "mv x4,x3",
+        "nop"
+      ]
+    },
+    {
+      "name": "ID/EX register",
+      "wave": "=======",
+      "data": [
+        "bubble",
+        "li x10,0x180",
+        "li x1,10",
+        "lw x2,0(x10)",
+        "bubble",
+        "add x3,x2,x1",
+        "mv x4,x3"
+      ]
+    }
   ],
-  "head": { "text": "Fetch stage stall: load at 0x04 is in execute while the instruction at 0x08 that uses its result is in decode (cycle 4)", "tick": 0 },
-  "config": { "hscale": 3 }
+  "edge": [
+    "a->b enter STALL",
+    "c~>d skid latch"
+  ],
+  "head": {
+    "text": "Fetch stage stall: lw x2,0(x10) in EX stalls add x3,x2,x1 in ID (cycle 3) and holds stalled_instr in STALL",
+    "tick": 0
+  },
+  "config": {
+    "hscale": 4
+  }
 }

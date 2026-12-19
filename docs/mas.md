@@ -43,15 +43,22 @@ we sent to deocder is actually fetch's `pc_prev`:
 
 ![Fetch stage PC timing](diagrams/timing/fetch_pc_timing.svg)
 
-Fetch stage also has to respect hazards. Two scenarios are of relevance:
+Fetch stage also has to respect hazards. Three scenarios are of relevance:
 1. a control hazard occurs -- when we are branching, we need to make sure we drop the instruction
    that we were in the process of fetching since it will not be needed anymore, see timing diagram
    below:
+
    ![Fetch flush behavior](diagrams/timing/fetch_flush.svg)
 2. a use-after-load hazard occurs -- when we are loading a value from memory and then immediately
    using it as part of a subsequenct computation, we need to make sure we stall for one cycle to let
    that load happen and for the data to get forwarded correctly, see timing diagram below:
+
    ![Fetch stall behavior](diagrams/timing/fetch_stall.svg)
+3. both stall and flush occur simultaneously -- when an instruction in decode requests a stall while
+   an older instruction in execute redirects the PC, the flush takes priority over the stall so
+   fetch drops the stalled instruction and redirects immediately, see timing diagram below:
+
+   ![Fetch flush overriding stall behavior](diagrams/timing/fetch_flush_while_stalled.svg)
 
 ### Instruction decode stage
 
