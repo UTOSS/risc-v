@@ -5,10 +5,10 @@
 /* verilator lint_off DECLFILENAME */
 module ext__zicond__logic
 /* verilator lint_on DECLFILENAME */
-  ( input [`PROCESSOR_BITNESS - 1:0] a
-  , input [`PROCESSOR_BITNESS - 1:0] b
+  ( input data_t a
+  , input data_t b
   , input ext__zicond__types::zicond_control_t zicond_control
-  , output logic [`PROCESSOR_BITNESS - 1:0] out
+  , output data_t out
   );
 
   import ext__zicond__types::*;
