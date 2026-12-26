@@ -59,7 +59,7 @@ ARTIFACT_PREFIXES: Tuple[Tuple[str, str], ...] = (
 )
 
 # Preferred row ordering in README.md; any additional configs follow alphabetically.
-PREFERRED_CONFIG_ORDER = ("RV32I", "RV32IZbb_Zbkb", "RV32IZicsr")
+PREFERRED_CONFIG_ORDER = ("RV32I", "RV32IZbb_Zbkb", "RV32IZicsr", "RV32IZicond")
 DEFAULT_LOCAL_TARGETS = ("benchmarks", "hardening", "ecp5", "de1-soc")
 DEFAULT_LOCAL_SEEDS = tuple(range(1, 11))
 
@@ -507,7 +507,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--configs",
         default=",".join(PREFERRED_CONFIG_ORDER),
-        help="Comma-separated ISA configs for --run (default: RV32I,RV32IZbb_Zbkb,RV32IZicsr)",
+        help=f"Comma-separated ISA configs for --run (default: {','.join(PREFERRED_CONFIG_ORDER)})",
     )
     parser.add_argument(
         "--targets",

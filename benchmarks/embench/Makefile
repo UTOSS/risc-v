@@ -60,14 +60,16 @@ VERILATOR    := verilator
 
 # Map UTOSS_RISCV_CONFIG -> Verilator RTL defines
 # Note: in src/stages/execute_stage.sv, UTOSS_RISCV__ENABLE_B_EXT enables zbb, zbkb, zbkx.
-HAS_B_EXT     := $(or $(findstring Zbb,$(UTOSS_RISCV_CONFIG)),$(findstring Zbkb,$(UTOSS_RISCV_CONFIG)),$(findstring Zbkx,$(UTOSS_RISCV_CONFIG)),$(findstring B,$(UTOSS_RISCV_CONFIG)))
-HAS_M_EXT     := $(findstring M,$(UTOSS_RISCV_CONFIG))
-HAS_ZICSR_EXT := $(findstring Zicsr,$(UTOSS_RISCV_CONFIG))
+HAS_B_EXT      := $(or $(findstring Zbb,$(UTOSS_RISCV_CONFIG)),$(findstring Zbkb,$(UTOSS_RISCV_CONFIG)),$(findstring Zbkx,$(UTOSS_RISCV_CONFIG)),$(findstring B,$(UTOSS_RISCV_CONFIG)))
+HAS_M_EXT      := $(findstring M,$(UTOSS_RISCV_CONFIG))
+HAS_ZICSR_EXT  := $(findstring Zicsr,$(UTOSS_RISCV_CONFIG))
+HAS_ZICOND_EXT := $(findstring Zicond,$(UTOSS_RISCV_CONFIG))
 
 VERILATOR_DEFINES := \
 	$(if $(HAS_B_EXT),-DUTOSS_RISCV__ENABLE_B_EXT) \
 	$(if $(HAS_M_EXT),-DUTOSS_RISCV__ENABLE_M_EXT) \
-	$(if $(HAS_ZICSR_EXT),-DUTOSS_RISCV__ENABLE_ZICSR_EXT)
+	$(if $(HAS_ZICSR_EXT),-DUTOSS_RISCV__ENABLE_ZICSR_EXT) \
+	$(if $(HAS_ZICOND_EXT),-DUTOSS_RISCV__ENABLE_ZICOND_EXT)
 
 # Map UTOSS_RISCV_CONFIG -> GCC -march (overrideable via MARCH=...)
 DEFAULT_MARCH := rv32i$(if $(HAS_M_EXT),m)
@@ -76,6 +78,9 @@ DEFAULT_MARCH := $(DEFAULT_MARCH)_zbb_zbkb_zbkx
 endif
 ifneq ($(HAS_ZICSR_EXT),)
 DEFAULT_MARCH := $(DEFAULT_MARCH)_zicsr
+endif
+ifneq ($(HAS_ZICOND_EXT),)
+DEFAULT_MARCH := $(DEFAULT_MARCH)_zicond
 endif
 
 MARCH ?= $(DEFAULT_MARCH)

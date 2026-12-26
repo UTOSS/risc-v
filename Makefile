@@ -34,7 +34,7 @@ PYUVM_DIR    := $(TEST_DIR)/PyUVM
 # Build config
 # =============
 
-# Canonical RISC-V ISA specification format (e.g. RV32I, RV32IZbb_Zbkb, RV32IZicsr)
+# Canonical RISC-V ISA specification format (e.g. RV32I, RV32IZbb_Zbkb, RV32IZicsr, RV32IZicond)
 UTOSS_RISCV_CONFIG ?= $(if $(RISCOF_ISA_STRING),$(RISCOF_ISA_STRING),RV32I)
 RISCOF_ISA_STRING  := $(UTOSS_RISCV_CONFIG)
 
@@ -59,7 +59,8 @@ endif
 UTOSS_RISCV_VERILATOR_DEFINES := \
 	$(if $(findstring Zbb,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_B_EXT) \
 	$(if $(findstring Zicsr,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_ZICSR_EXT) \
-	$(if $(findstring M,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_M_EXT)
+	$(if $(findstring M,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_M_EXT) \
+	$(if $(findstring Zicond,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_ZICOND_EXT)
 UTOSS_RISCV_RISCOF_VERILATOR_DEFINES := -DUTOSS_PIPELINE_LOGGER
 
 # ===========================
@@ -284,7 +285,7 @@ harden:
 # ===========================
 METRICS_DIFF_SCRIPT := scripts/metrics/metrics_diff.py
 METRICS_BASE_REF    ?=
-METRICS_CONFIGS     ?= RV32I RV32IZbb_Zbkb RV32IZicsr
+METRICS_CONFIGS     ?= RV32I RV32IZbb_Zbkb RV32IZicsr RV32IZicond
 METRICS_TARGETS     ?= de1-soc ecp5 hardening benchmarks
 METRICS_SEEDS       ?= 1
 METRICS_DIFF_OUT    ?= metrics-diff.md
@@ -343,7 +344,7 @@ metrics-diff:
 test-metrics-diff:
 	python3 -m unittest discover -s scripts/metrics -p "test_*.py" -v
 
-README_METRICS_CONFIGS ?= RV32I,RV32IZbb_Zbkb,RV32IZicsr
+README_METRICS_CONFIGS ?= RV32I,RV32IZbb_Zbkb,RV32IZicsr,RV32IZicond
 README_METRICS_TARGETS ?= benchmarks,hardening,ecp5,de1-soc
 README_METRICS_SEEDS   ?= 1,2,3,4,5,6,7,8,9,10
 

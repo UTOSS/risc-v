@@ -482,13 +482,29 @@ class TestReadmeMetricsUpdater(unittest.TestCase):
                 ),
             )
 
-            # Second config to verify ordering (RV32I before RV32IZicsr)
+            # Additional configs to verify ordering (RV32I, RV32IZicsr, RV32IZicond)
             um.write_metrics_json(
                 arts / "hardening-reports-RV32IZicsr" / "metrics" / "metrics.json",
                 um.build_metrics_payload(
                     flow="hardening",
                     config={"isa": "RV32IZicsr", "pdk": "nangate45"},
                     metrics={"std_cell_area_um2": 72000.0, "fmax_mhz": 210.0, "power_total_mw": 8.9},
+                ),
+            )
+            um.write_metrics_json(
+                arts / "hardening-reports-RV32IZicond" / "metrics" / "metrics.json",
+                um.build_metrics_payload(
+                    flow="hardening",
+                    config={"isa": "RV32IZicond", "pdk": "nangate45"},
+                    metrics={"std_cell_area_um2": 70500.0, "fmax_mhz": 211.5, "power_total_mw": 8.6},
+                ),
+            )
+            um.write_metrics_json(
+                arts / "benchmark-reports-RV32IZicond" / "coremark_metrics.json",
+                um.build_metrics_payload(
+                    flow="coremark",
+                    config={"isa": "RV32IZicond/rv32i_zicond", "iterations": 1},
+                    metrics={"cpi": 1.6100, "ipc": 0.6211, "coremark_per_mhz": 0.87},
                 ),
             )
 
@@ -512,7 +528,7 @@ class TestReadmeMetricsUpdater(unittest.TestCase):
             self.assertEqual(rc, 0)
 
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
-            self.assertEqual(list(summary["configs"].keys()), ["RV32I", "RV32IZicsr"])
+            self.assertEqual(list(summary["configs"].keys()), ["RV32I", "RV32IZicsr", "RV32IZicond"])
             rv32i = summary["configs"]["RV32I"]
             self.assertEqual(rv32i["de1-soc"]["seeds"], 2)
             self.assertAlmostEqual(rv32i["de1-soc"]["alms"], 1550.0)
@@ -520,6 +536,7 @@ class TestReadmeMetricsUpdater(unittest.TestCase):
             self.assertEqual(rv32i["ecp5"]["seeds"], 2)
             self.assertAlmostEqual(rv32i["ecp5"]["lut4"], 5350.0)
             self.assertAlmostEqual(rv32i["ecp5"]["fmax_mhz"], 30.5)
+            self.assertAlmostEqual(summary["configs"]["RV32IZicond"]["coremark"]["coremark_per_mhz"], 0.87)
 
             rendered = readme.read_text(encoding="utf-8")
             self.assertIn('<th colspan="3" align="center">Benchmarks</th>', rendered)
@@ -527,6 +544,7 @@ class TestReadmeMetricsUpdater(unittest.TestCase):
             self.assertIn('<th colspan="2" align="center">ECP5</th>', rendered)
             self.assertIn('<th colspan="2" align="center">DE1-SoC</th>', rendered)
             self.assertIn('<td align="left"><code>RV32I</code></td>', rendered)
+            self.assertIn('<td align="left"><code>RV32IZicond</code></td>', rendered)
             self.assertIn('<td align="right">0.605</td>', rendered)
             self.assertIn('<td align="right">0.84</td>', rendered)
             self.assertIn('<td align="right">0.690</td>', rendered)
@@ -543,6 +561,9 @@ class TestReadmeMetricsUpdater(unittest.TestCase):
             self.assertIn('src="envs/hardening/images/RV32I/modules_clean.png"', rendered)
             self.assertIn('src="envs/ecp5/trellis/images/RV32I/placement_clean.png"', rendered)
             self.assertIn('src="envs/de1-soc/quartus/images/RV32I/placement_clean.png"', rendered)
+            self.assertIn('src="envs/hardening/images/RV32IZicond/modules_clean.png"', rendered)
+            self.assertIn('src="envs/ecp5/trellis/images/RV32IZicond/placement_clean.png"', rendered)
+            self.assertIn('src="envs/de1-soc/quartus/images/RV32IZicond/placement_clean.png"', rendered)
             self.assertIn('src="docs/images/legend_nangate45.png"', rendered)
             self.assertIn('src="docs/images/legend_ecp5.png"', rendered)
             self.assertIn('src="docs/images/legend_de1_soc.png"', rendered)
