@@ -47,6 +47,8 @@ envs/de1-soc/quartus/*.bak
 envs/de1-soc/quartus/*.qws
 envs/de1-soc/quartus/metrics/*
 !envs/de1-soc/quartus/metrics/.gitkeep
+envs/de1-soc/quartus/out/**
+!envs/de1-soc/quartus/out/.gitkeep
 
 envs/ecp5/poc/poc.mem
 envs/ecp5/poc/poc.elf

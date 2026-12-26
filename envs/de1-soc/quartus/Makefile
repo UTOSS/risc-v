@@ -2,7 +2,10 @@ QUARTUS_PROJECT_NAME := utoss-risc-v
 
 SCRIPTS_DIR := scripts
 METRICS_DIR := metrics
+OUT_DIR     := out
+BASE_DIR    := ../../..
 
+YOSYS         := yosys
 QUARTUS_SHELL := quartus_sh
 QUARTUS_CDB   := quartus_cdb
 QUARTUS_ASM   := quartus_asm
@@ -10,7 +13,12 @@ QUARTUS_ASM   := quartus_asm
 UTOSS_RISCV_CONFIG ?= RV32I
 PNR_SEED           ?= 1
 
-synthesize:
+elaborate:
+	@mkdir -p $(OUT_DIR)
+	UTOSS_RISCV_CONFIG=$(UTOSS_RISCV_CONFIG) OUT_DIR=$(OUT_DIR) BASE_DIR=$(BASE_DIR) \
+		$(YOSYS) -c $(SCRIPTS_DIR)/elaborate.tcl
+
+synthesize: elaborate
 	QUARTUS_PROJECT_NAME=$(QUARTUS_PROJECT_NAME) UTOSS_RISCV_CONFIG=$(UTOSS_RISCV_CONFIG) \
 		PNR_SEED=$(PNR_SEED) $(QUARTUS_SHELL) -t $(SCRIPTS_DIR)/synthesize.tcl
 
@@ -71,4 +79,4 @@ test_images:
 	fi
 	@echo "Placement figures in $(IMAGES_DIR) are up to date."
 
-.PHONY: synthesize refresh_ram list_panels metrics pretty-metrics images test_images
+.PHONY: elaborate synthesize refresh_ram list_panels metrics pretty-metrics images test_images
