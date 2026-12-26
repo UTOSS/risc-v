@@ -403,5 +403,186 @@ class TestEmbenchEmitter(unittest.TestCase):
             self.assertAlmostEqual(legacy["flush_pct"], 20.0)
 
 
+class TestReadmeMetricsUpdater(unittest.TestCase):
+    def test_aggregate_multi_seed_and_update_readme(self):
+        import update_readme_metrics as urm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            arts = tmp_path / "metrics-artifacts"
+
+            # Bundled 2-seed DE1-SoC artifact + a per-seed artifact that must be ignored
+            for seed, alms, fmax in ((1, 1500, 60.0), (2, 1600, 58.0)):
+                um.write_metrics_json(
+                    arts / "de1-soc-quartus-reports-RV32I" / f"seed-{seed}" / "metrics" / "metrics.json",
+                    um.build_metrics_payload(
+                        flow="de1-soc",
+                        config={"isa": "RV32I", "device": "5CSEMA5F31C6", "seed": seed},
+                        metrics={"alms": alms, "registers": 1568, "fmax_mhz": fmax},
+                    ),
+                )
+            um.write_metrics_json(
+                arts / "de1-soc-quartus-reports-RV32I-seed-1" / "metrics" / "metrics.json",
+                um.build_metrics_payload(
+                    flow="de1-soc",
+                    config={"isa": "RV32I", "device": "5CSEMA5F31C6", "seed": 1},
+                    metrics={"alms": 9999, "registers": 9999, "fmax_mhz": 1.0},
+                ),
+            )
+
+            # Bundled 2-seed ECP5 artifact
+            for seed, lut4, fmax in ((1, 5300, 30.0), (2, 5400, 31.0)):
+                um.write_metrics_json(
+                    arts / "ecp5-reports-RV32I" / f"seed-{seed}" / "metrics.json",
+                    um.build_metrics_payload(
+                        flow="ecp5",
+                        config={"isa": "RV32I", "device": "LFE5U-25F-7BG256I", "seed": seed},
+                        metrics={"lut4": lut4, "ff": 1800, "fmax_mhz": fmax},
+                    ),
+                )
+
+            # Hardening post-PnR + pre-PnR (pre-PnR must be ignored)
+            um.write_metrics_json(
+                arts / "hardening-reports-RV32I" / "metrics" / "metrics.json",
+                um.build_metrics_payload(
+                    flow="hardening",
+                    config={"isa": "RV32I", "pdk": "nangate45"},
+                    metrics={
+                        "std_cell_area_um2": 69685.0,
+                        "fmax_mhz": 212.8,
+                        "power_total_mw": 8.52,
+                        "clock_period_ns": 10.0,
+                    },
+                ),
+            )
+            um.write_metrics_json(
+                arts / "hardening-reports-RV32I" / "metrics" / "synth_metrics.json",
+                um.build_metrics_payload(
+                    flow="hardening_pre_pnr",
+                    config={"isa": "RV32I", "pdk": "nangate45"},
+                    metrics={"total_cells": 100, "total_area_um2": 100.0},
+                ),
+            )
+
+            # Benchmarks (CoreMark + Embench)
+            um.write_metrics_json(
+                arts / "benchmark-reports-RV32I" / "coremark_metrics.json",
+                um.build_metrics_payload(
+                    flow="coremark",
+                    config={"isa": "RV32I/rv32i", "iterations": 1},
+                    metrics={"cpi": 1.6524, "ipc": 0.6052, "coremark_per_mhz": 0.84},
+                ),
+            )
+            um.write_metrics_json(
+                arts / "benchmark-reports-RV32I" / "embench_metrics.json",
+                um.build_metrics_payload(
+                    flow="embench",
+                    config={"isa": "RV32I/rv32i"},
+                    metrics={"passed": 19, "total": 19, "geomean_cpi": 1.4504, "geomean_ipc": 0.6895},
+                ),
+            )
+
+            # Second config to verify ordering (RV32I before RV32IZicsr)
+            um.write_metrics_json(
+                arts / "hardening-reports-RV32IZicsr" / "metrics" / "metrics.json",
+                um.build_metrics_payload(
+                    flow="hardening",
+                    config={"isa": "RV32IZicsr", "pdk": "nangate45"},
+                    metrics={"std_cell_area_um2": 72000.0, "fmax_mhz": 210.0, "power_total_mw": 8.9},
+                ),
+            )
+
+            readme = tmp_path / "README.md"
+            readme.write_text(
+                f"# Title\n\n{urm.START_MARKER}\nold\n{urm.END_MARKER}\n\n## Footer\n",
+                encoding="utf-8",
+            )
+            summary_path = tmp_path / "docs" / "metrics.json"
+
+            rc = urm.main(
+                [
+                    "--artifacts-dir",
+                    str(arts),
+                    "--summary-json",
+                    str(summary_path),
+                    "--readme",
+                    str(readme),
+                ]
+            )
+            self.assertEqual(rc, 0)
+
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            self.assertEqual(list(summary["configs"].keys()), ["RV32I", "RV32IZicsr"])
+            rv32i = summary["configs"]["RV32I"]
+            self.assertEqual(rv32i["de1-soc"]["seeds"], 2)
+            self.assertAlmostEqual(rv32i["de1-soc"]["alms"], 1550.0)
+            self.assertAlmostEqual(rv32i["de1-soc"]["fmax_mhz"], 59.0)
+            self.assertEqual(rv32i["ecp5"]["seeds"], 2)
+            self.assertAlmostEqual(rv32i["ecp5"]["lut4"], 5350.0)
+            self.assertAlmostEqual(rv32i["ecp5"]["fmax_mhz"], 30.5)
+
+            rendered = readme.read_text(encoding="utf-8")
+            self.assertIn('<th colspan="3" align="center">Benchmarks</th>', rendered)
+            self.assertIn('<th colspan="3" align="center">Nangate45</th>', rendered)
+            self.assertIn('<th colspan="2" align="center">ECP5</th>', rendered)
+            self.assertIn('<th colspan="2" align="center">DE1-SoC</th>', rendered)
+            self.assertIn('<td align="left"><code>RV32I</code></td>', rendered)
+            self.assertIn('<td align="right">0.605</td>', rendered)
+            self.assertIn('<td align="right">0.84</td>', rendered)
+            self.assertIn('<td align="right">0.690</td>', rendered)
+            self.assertIn('<td align="right">69,685</td>', rendered)
+            self.assertIn('<td align="right">212.8</td>', rendered)
+            self.assertIn('<td align="right">8.52</td>', rendered)
+            self.assertIn('<td align="right">5,350</td>', rendered)
+            self.assertIn('<td align="right">30.5</td>', rendered)
+            self.assertIn('<td align="right">1,550</td>', rendered)
+            self.assertIn('<td align="right">59.0</td>', rendered)
+            self.assertIn("ECP5: 2-seed mean", rendered)
+            self.assertIn("DE1-SoC: 2-seed mean", rendered)
+            self.assertIn("## Footer", rendered)
+
+            # `--from-summary --check` should pass cleanly when README matches
+            rc_check = urm.main(["--from-summary", str(summary_path), "--readme", str(readme), "--check"])
+            self.assertEqual(rc_check, 0)
+
+            # Re-running with the same CI artifacts must be a byte-for-byte no-op (no diff)
+            summary_before = summary_path.read_text(encoding="utf-8")
+            readme_before = readme.read_text(encoding="utf-8")
+            rc_repeat = urm.main(
+                [
+                    "--artifacts-dir",
+                    str(arts),
+                    "--summary-json",
+                    str(summary_path),
+                    "--readme",
+                    str(readme),
+                ]
+            )
+            self.assertEqual(rc_repeat, 0)
+            self.assertEqual(summary_path.read_text(encoding="utf-8"), summary_before)
+            self.assertEqual(readme.read_text(encoding="utf-8"), readme_before)
+
+    def test_merge_subset_preserves_untouched_entries(self):
+        import update_readme_metrics as urm
+
+        base = {
+            "schema_version": 1,
+            "configs": {
+                "RV32I": {"hardening": {"std_cell_area_um2": 70000.0}, "ecp5": {"seeds": 10, "lut4": 5350.0}},
+                "RV32IZicsr": {"hardening": {"std_cell_area_um2": 72000.0}},
+            },
+        }
+        updates = {
+            "schema_version": 1,
+            "configs": {
+                "RV32I": {"hardening": {"std_cell_area_um2": 69000.0}},
+            },
+        }
+        merged = urm._merge_summaries(base, updates)
+        self.assertEqual(merged["configs"]["RV32I"]["hardening"]["std_cell_area_um2"], 69000.0)
+        self.assertEqual(merged["configs"]["RV32I"]["ecp5"]["lut4"], 5350.0)
+        self.assertEqual(merged["configs"]["RV32IZicsr"]["hardening"]["std_cell_area_um2"], 72000.0)
+
+
 if __name__ == "__main__":
     unittest.main()

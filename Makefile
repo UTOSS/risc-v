@@ -343,6 +343,24 @@ metrics-diff:
 test-metrics-diff:
 	python3 -m unittest discover -s scripts/metrics -p "test_*.py" -v
 
+README_METRICS_CONFIGS ?= RV32I,RV32IZbb_Zbkb,RV32IZicsr
+README_METRICS_TARGETS ?= benchmarks,hardening,ecp5,de1-soc
+README_METRICS_SEEDS   ?= 1,2,3,4,5,6,7,8,9,10
+
+update-readme-metrics:
+	python3 scripts/metrics/update_readme_metrics.py \
+		--run \
+		--configs "$(README_METRICS_CONFIGS)" \
+		--targets "$(README_METRICS_TARGETS)" \
+		--seeds "$(README_METRICS_SEEDS)" \
+		--summary-json docs/metrics.json \
+		--readme README.md
+
+render-readme-metrics:
+	python3 scripts/metrics/update_readme_metrics.py \
+		--from-summary docs/metrics.json \
+		--readme README.md
+
 # ===========================
 # Linting
 # ===========================
@@ -389,7 +407,7 @@ test_waves:
 # ===========================
 .PHONY: all build_top run_top build_tb run_tb new_tb mcy \
         svlint svlint_tb check_timescale lint harden_pre_pnr harden_pnr harden \
-        metrics-diff metrics-diff-de1-soc metrics-diff-ecp5 metrics-diff-hardening metrics-diff-benchmarks metrics-diff-aggregate test-metrics-diff \
+        metrics-diff metrics-diff-de1-soc metrics-diff-ecp5 metrics-diff-hardening metrics-diff-benchmarks metrics-diff-aggregate test-metrics-diff update-readme-metrics render-readme-metrics \
         riscof_build_dut riscof_validateyaml riscof_clone_archtest \
         riscof_generate_testlist riscof_run \
         riscv_dv coremark embench \

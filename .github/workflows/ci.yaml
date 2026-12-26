@@ -360,7 +360,7 @@ jobs:
         if: matrix.seed == 1 && steps.synthesize.outcome == 'success'
         run: cd envs/de1-soc/quartus && make images UTOSS_RISCV_CONFIG=${{ matrix.config }}
 
-      # the figures CI drew are committed to internal PRs by the image-update job below
+      # the figures CI drew are committed to internal PRs by the update-metrics-and-images job below
       - name: Upload placement figures
         uses: actions/upload-artifact@v4
         if: always() && matrix.seed == 1 && steps.images.outcome == 'success'
@@ -528,7 +528,7 @@ jobs:
         if: matrix.seed == 1 && steps.synthesize.outcome == 'success'
         run: cd envs/ecp5/trellis && make images UTOSS_RISCV_CONFIG=${{ matrix.config }}
 
-      # the figures CI drew are committed to internal PRs by the image-update job below
+      # the figures CI drew are committed to internal PRs by the update-metrics-and-images job below
       - name: Upload placement figures
         uses: actions/upload-artifact@v4
         if: always() && matrix.seed == 1 && steps.images.outcome == 'success'
@@ -681,7 +681,7 @@ jobs:
         id: harden
         run: cd envs/hardening && make harden UTOSS_RISCV_CONFIG=${{ matrix.config }}
 
-      # the images CI rendered are committed to internal PRs by the image-update job below
+      # the images CI rendered are committed to internal PRs by the update-metrics-and-images job below
       - name: Upload layout images
         uses: actions/upload-artifact@v4
         if: always() && steps.harden.outcome == 'success'
@@ -713,13 +713,17 @@ jobs:
             envs/hardening/out/pnr/pnr.log
           retention-days: 7
 
-  update-generated-images:
+  update-metrics-and-images:
     needs:
       - de1-soc
+      - de1-soc-reports
       - ecp5
+      - ecp5-reports
       - hardening
+      - benchmarks
     if: >
       always() &&
+      !cancelled() &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -777,18 +781,88 @@ jobs:
             cp "$artifact"/*.png "envs/hardening/images/$config/"
           done
 
-      - name: Commit generated images
+      - name: Download DE1-SoC reports for headline metrics
+        if: >
+          needs.de1-soc-reports.result == 'success' &&
+          needs.ecp5-reports.result == 'success' &&
+          needs.hardening.result == 'success' &&
+          needs.benchmarks.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: de1-soc-quartus-reports-*
+          path: metrics-artifacts
+
+      - name: Download ECP5 reports for headline metrics
+        if: >
+          needs.de1-soc-reports.result == 'success' &&
+          needs.ecp5-reports.result == 'success' &&
+          needs.hardening.result == 'success' &&
+          needs.benchmarks.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ecp5-reports-*
+          path: metrics-artifacts
+
+      - name: Download hardening reports for headline metrics
+        if: >
+          needs.de1-soc-reports.result == 'success' &&
+          needs.ecp5-reports.result == 'success' &&
+          needs.hardening.result == 'success' &&
+          needs.benchmarks.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: hardening-reports-*
+          path: metrics-artifacts
+
+      - name: Download benchmark reports for headline metrics
+        if: >
+          needs.de1-soc-reports.result == 'success' &&
+          needs.ecp5-reports.result == 'success' &&
+          needs.hardening.result == 'success' &&
+          needs.benchmarks.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: benchmark-reports-*
+          path: metrics-artifacts
+
+      - name: Update README headline metrics
+        if: >
+          needs.de1-soc-reports.result == 'success' &&
+          needs.ecp5-reports.result == 'success' &&
+          needs.hardening.result == 'success' &&
+          needs.benchmarks.result == 'success'
+        run: >
+          python3 scripts/metrics/update_readme_metrics.py
+          --artifacts-dir metrics-artifacts
+          --summary-json docs/metrics.json
+          --readme README.md
+
+      - name: Commit generated images and headline metrics
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- envs/de1-soc/quartus/images envs/ecp5/trellis/images envs/hardening/images
+          git add -- envs/de1-soc/quartus/images envs/ecp5/trellis/images envs/hardening/images README.md
+          if [ -f docs/metrics.json ]; then
+            git add -- docs/metrics.json
+          fi
           if git diff --cached --quiet; then
-            echo "Generated images are already up to date."
+            echo "Generated images and headline metrics are already up to date."
             exit 0
           fi
+          has_images=0
+          has_metrics=0
+          git diff --cached --quiet -- envs/de1-soc/quartus/images envs/ecp5/trellis/images envs/hardening/images || has_images=1
+          git diff --cached --quiet -- README.md docs/metrics.json || has_metrics=1
+          if [ "$has_images" -eq 1 ] && [ "$has_metrics" -eq 1 ]; then
+            msg="update generated images and headline metrics"
+          elif [ "$has_metrics" -eq 1 ]; then
+            msg="update README headline metrics"
+          else
+            msg="update generated placement and hardening images"
+          fi
           git diff --cached --stat
-          git commit -m "update generated placement and hardening images"
+          git commit -m "$msg"
           git push origin "HEAD:${{ github.event.pull_request.head.ref }}"
 
   hardening-metrics-diff:
