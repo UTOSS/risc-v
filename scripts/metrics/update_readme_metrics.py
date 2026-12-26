@@ -2,7 +2,7 @@
 """
 Aggregate unified `metrics.json` artifacts from CI (benchmarks, Nangate45 hardening,
 ECP5, DE1-SoC) into a checked-in `docs/metrics.json` snapshot and render the
-headline Performance & PPA table inside `README.md` between HTML comment markers.
+headline Benchmarks & PPA table inside `README.md` between HTML comment markers.
 
 Usage:
   # From downloaded CI artifacts:
