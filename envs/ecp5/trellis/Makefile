@@ -57,7 +57,10 @@ metrics:
 		--csv $(METRICS_DIR)/pnr_utilization.csv \
 		--pretty $(METRICS_DIR)/pnr_utilization.pretty.txt \
 		--summary $(METRICS_DIR)/pnr_summary.txt \
-		--timing $(METRICS_DIR)/timing_summary.txt
+		--timing $(METRICS_DIR)/timing_summary.txt \
+		--metrics-json $(METRICS_DIR)/metrics.json \
+		--isa $(UTOSS_RISCV_CONFIG) \
+		--seed $(PNR_SEED)
 
 pretty-metrics: metrics
 

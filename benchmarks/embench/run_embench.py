@@ -12,6 +12,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "metrics"))
+from unified_metrics import build_metrics_payload, write_metrics_json
+
 RESULT_RE = re.compile(
     r"EMBENCH_RESULT\s+"
     r"bench=(?P<bench>\S+)\s+"
@@ -104,6 +107,7 @@ def main() -> int:
     parser.add_argument("--size-tool", default="riscv32-unknown-elf-size")
     parser.add_argument("--pretty-out", type=Path, default=None)
     parser.add_argument("--json-out", type=Path, default=None)
+    parser.add_argument("--metrics-out", type=Path, default=None)
     parser.add_argument("benchmarks", nargs="+", help="Benchmark names to run")
     args = parser.parse_args()
 
@@ -219,9 +223,45 @@ def main() -> int:
             "geomean_ipc": geo_ipc,
             "total_cycles": total_cycles,
             "total_instret": total_instret,
+            "stall_cycles": total_stall,
+            "flush_cycles": total_flush,
+            "stall_pct": agg_stall_pct,
+            "flush_pct": agg_flush_pct,
             "benchmarks": ordered,
         }
         args.json_out.write_text(json.dumps(payload, indent=2) + "\n")
+
+    if args.metrics_out:
+        bench_details = []
+        for r in ordered:
+            c = r["cycles"]
+            entry = dict(r)
+            entry["stall_pct"] = round((100.0 * r["stall_cycles"] / c) if c > 0 else 0.0, 4)
+            entry["flush_pct"] = round((100.0 * r["flush_cycles"] / c) if c > 0 else 0.0, 4)
+            bench_details.append(entry)
+        unified = build_metrics_payload(
+            flow="embench",
+            config={"isa": args.isa},
+            metrics={
+                "passed": len(passed),
+                "total": len(ordered),
+                "all_passed": len(failed) == 0,
+                "cpi": round(geo_cpi, 6),
+                "ipc": round(geo_ipc, 6),
+                "geomean_cpi": round(geo_cpi, 6),
+                "geomean_ipc": round(geo_ipc, 6),
+                "aggregate_cpi": round(agg_cpi, 6),
+                "aggregate_ipc": round(agg_ipc, 6),
+                "total_cycles": total_cycles,
+                "total_instret": total_instret,
+                "stall_cycles": total_stall,
+                "flush_cycles": total_flush,
+                "stall_pct": round(agg_stall_pct, 4),
+                "flush_pct": round(agg_flush_pct, 4),
+            },
+            details={"benchmarks": bench_details},
+        )
+        write_metrics_json(args.metrics_out, unified)
 
     return 0 if not failed else 1
 

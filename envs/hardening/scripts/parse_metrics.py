@@ -5,7 +5,12 @@ Parse Yosys JSON statistics and generate CSV, pretty table, and gate breakdown.
 import argparse
 import json
 import os
+from pathlib import Path
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "metrics"))
+from unified_metrics import build_metrics_payload, write_metrics_json
+
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Parse Yosys synthesis statistics.")
@@ -13,6 +18,12 @@ def parse_args():
     parser.add_argument("--csv", required=True, help="Path to output utilization CSV")
     parser.add_argument("--pretty", required=True, help="Path to output pretty-printed txt")
     parser.add_argument("--gates", required=True, help="Path to output gate breakdown txt")
+    parser.add_argument("--metrics-json", default=None, help="Optional unified metrics JSON output")
+    parser.add_argument(
+        "--isa",
+        default=os.environ.get("UTOSS_RISCV_CONFIG", "RV32I"),
+        help="ISA config label recorded in unified metrics JSON",
+    )
     return parser.parse_args()
 
 def main():
@@ -116,6 +127,42 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(args.gates)), exist_ok=True)
     with open(args.gates, "w") as f:
         f.write(gate_content)
+
+    if args.metrics_json:
+        top_row = next((r for r in rows if r["Module"] == "top"), rows[0])
+        hier_map = {
+            r["Module"]: {
+                "cells": r["Total Cells"],
+                "area_um2": r["Total Area"],
+                "comb_cells": r["Comb Cells"],
+                "comb_area_um2": r["Comb Area"],
+                "seq_cells": r["Seq Cells"],
+                "seq_area_um2": r["Seq Area"],
+            }
+            for r in rows
+        }
+        gates_map = {
+            cell_name: {
+                "count": count,
+                "area_um2": round(top_gate_areas.get(cell_name, 0.0), 4),
+            }
+            for cell_name, count in sorted_gates
+        }
+        payload = build_metrics_payload(
+            flow="hardening_pre_pnr",
+            config={"isa": args.isa, "pdk": "nangate45"},
+            metrics={
+                "total_cells": top_row["Total Cells"],
+                "total_area_um2": top_row["Total Area"],
+                "comb_cells": top_row["Comb Cells"],
+                "comb_area_um2": top_row["Comb Area"],
+                "seq_cells": top_row["Seq Cells"],
+                "seq_area_um2": top_row["Seq Area"],
+            },
+            hierarchy=hier_map,
+            details={"gates": gates_map},
+        )
+        write_metrics_json(args.metrics_json, payload)
 
     # Print summary to stdout
     banner_width = len(header)

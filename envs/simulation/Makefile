@@ -13,6 +13,7 @@ UTOSS_BOOT_ADDR    ?= 32\'h0000_0000
 UTOSS_RISCV_VERILATOR_DEFINES := \
 	$(if $(findstring Zbb,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_B_EXT) \
 	$(if $(findstring Zicsr,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_ZICSR_EXT) \
+	$(if $(findstring Zicond,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_ZICOND_EXT) \
 	$(if $(findstring M,$(UTOSS_RISCV_CONFIG)),-DUTOSS_RISCV__ENABLE_M_EXT)
 
 VERILATOR_FLAGS := -Wall --binary --trace --timing -sv -cc -O3 \

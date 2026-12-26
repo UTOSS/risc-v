@@ -94,8 +94,9 @@ OUT_DIR   := $(OUT_ROOT)/$(CFG_TAG)
 SIM_BIN    := $(OUT_DIR)/embench_sim
 ELF_DIR    := $(OUT_DIR)/elf
 MEM_DIR    := $(OUT_DIR)/mem
-PRETTY_OUT := $(OUT_DIR)/embench_metrics.txt
-JSON_OUT   := $(OUT_DIR)/results.json
+PRETTY_OUT  := $(OUT_DIR)/embench_metrics.txt
+JSON_OUT    := $(OUT_DIR)/results.json
+METRICS_OUT := $(OUT_DIR)/metrics.json
 
 SUPPORT_SRCS := \
 	$(EMBENCH_DIR)/support/main.c \
@@ -199,6 +200,7 @@ run: build_sw build_sim
 		--size-tool $(SIZE) \
 		--pretty-out $(PRETTY_OUT) \
 		--json-out $(JSON_OUT) \
+		--metrics-out $(METRICS_OUT) \
 		$(BENCHMARKS)
 
 compare:

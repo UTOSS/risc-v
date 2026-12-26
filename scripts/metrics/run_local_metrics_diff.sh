@@ -22,7 +22,7 @@ if ! git rev-parse --verify --quiet "$BASE_REF" >/dev/null; then
   exit 1
 fi
 
-CONFIGS="${METRICS_CONFIGS:-RV32I RV32IZbb_Zbkb RV32IZicsr}"
+CONFIGS="${METRICS_CONFIGS:-RV32I RV32IZbb_Zbkb RV32IZicsr RV32IZicond}"
 TARGETS="${METRICS_TARGETS:-de1-soc ecp5 hardening benchmarks}"
 SEEDS="${METRICS_SEEDS:-1}"
 OUTPUT_FILE="${METRICS_DIFF_OUT:-metrics-diff.md}"
@@ -63,9 +63,9 @@ collect_de1_soc() {
     local sdest="$dest/seed-$seed"
     mkdir -p "$sdest/output_files" "$sdest/metrics"
     make -C "$qdir" synthesize UTOSS_RISCV_CONFIG="$config" PNR_SEED="$seed"
-    # Remove stale CSV/pretty output so older snapshots (like unmerged main) always regenerate
-    rm -f "$qdir/metrics/fitter_utilization.csv" "$qdir/metrics/fitter_utilization.pretty.txt"
-    make -C "$qdir" pretty-metrics
+    # Remove stale CSV/pretty/JSON output so older snapshots (like unmerged main) always regenerate
+    rm -f "$qdir/metrics/fitter_utilization.csv" "$qdir/metrics/fitter_utilization.pretty.txt" "$qdir/metrics/metrics.json"
+    make -C "$qdir" pretty-metrics UTOSS_RISCV_CONFIG="$config" PNR_SEED="$seed"
 
     cp "$qdir/output_files/utoss-risc-v.fit.summary" "$sdest/output_files/"
     cp "$qdir/output_files/utoss-risc-v.sta.summary" "$sdest/output_files/"
@@ -88,7 +88,7 @@ collect_ecp5() {
     local sdest="$dest/seed-$seed"
     mkdir -p "$sdest"
     make -C "$tdir" synthesize UTOSS_RISCV_CONFIG="$config" PNR_SEED="$seed"
-    make -C "$tdir" pretty-metrics
+    make -C "$tdir" pretty-metrics UTOSS_RISCV_CONFIG="$config" PNR_SEED="$seed"
 
     for f in \
       pnr_summary.txt \

@@ -12,9 +12,13 @@ import argparse
 import csv
 import json
 import os
+from pathlib import Path
 import re
 import sys
 from collections import defaultdict
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts" / "metrics"))
+from unified_metrics import build_metrics_payload, write_metrics_json
 
 SEQ_MARKERS = ("DFF", "DLH", "DLL", "SDFF")
 
@@ -38,6 +42,12 @@ def parse_args():
     p.add_argument("--pretty", required=True, help="Output per-hierarchy utilization table")
     p.add_argument("--gates", required=True, help="Output gate breakdown")
     p.add_argument("--timing", required=True, help="Output timing/power summary")
+    p.add_argument("--metrics-json", default=None, help="Optional unified metrics JSON output")
+    p.add_argument(
+        "--isa",
+        default=os.environ.get("UTOSS_RISCV_CONFIG", "RV32I"),
+        help="ISA config label recorded in unified metrics JSON",
+    )
     return p.parse_args()
 
 
@@ -289,6 +299,82 @@ def main():
     t.append("=" * 68)
     timing_txt = "\n".join(t) + "\n"
     write_text(args.timing, timing_txt)
+
+    if args.metrics_json:
+        top_bucket = hier.get("top", new_bucket())
+        metrics = {
+            "std_cell_area_um2": round(placed_area, 4),
+            "logic_area_um2": round(sum(a for _, a in gates.values()), 4),
+            "tap_area_um2": round(welltap[1], 4),
+            "filler_area_um2": round(filler[1], 4),
+            "die_area_um2": round(float(summary["die_area_um2"]), 4),
+            "core_area_um2": round(float(core_area), 4),
+            "core_util_pct": round(placed_area / core_area * 100.0, 4) if core_area > 0 else None,
+            "total_cells": top_bucket["cells"],
+            "comb_cells": top_bucket["comb_cells"],
+            "seq_cells": top_bucket["seq_cells"],
+            "comb_area_um2": round(top_bucket["comb_area"], 4),
+            "seq_area_um2": round(top_bucket["seq_area"], 4),
+            "clock_period_ns": round(float(period), 4),
+            "setup_wns_ns": round(float(setup_wns), 4),
+            "setup_tns_ns": round(float(summary["setup_tns_ns"]), 4),
+            "setup_violating_endpoints": int(summary["setup_violating_endpoints"]),
+            "hold_wns_ns": round(float(summary["hold_wns_ns"]), 4),
+            "hold_tns_ns": round(float(summary["hold_tns_ns"]), 4),
+            "hold_violating_endpoints": int(summary["hold_violating_endpoints"]),
+            "min_period_ns": round(float(min_period), 4),
+            "fmax_mhz": round(float(fmax), 4) if min_period > 0 else None,
+            "clock_skew_ns": round(float(skew), 4) if skew is not None else None,
+            "drv_max_slew": int(drv["max slew"]),
+            "drv_max_capacitance": int(drv["max capacitance"]),
+            "drv_max_fanout": int(drv["max fanout"]),
+        }
+        if power:
+            internal, switching, leakage, total = power
+            metrics.update(
+                {
+                    "power_internal_mw": round(internal * 1e3, 6),
+                    "power_switching_mw": round(switching * 1e3, 6),
+                    "power_leakage_mw": round(leakage * 1e3, 6),
+                    "power_total_mw": round(total * 1e3, 6),
+                }
+            )
+        hier_map = {
+            node: {
+                "cells": b["cells"],
+                "area_um2": round(b["area"], 4),
+                "comb_cells": b["comb_cells"],
+                "comb_area_um2": round(b["comb_area"], 4),
+                "seq_cells": b["seq_cells"],
+                "seq_area_um2": round(b["seq_area"], 4),
+            }
+            for node, b in rows
+        }
+        gates_map = {
+            master: {"count": cnt, "area_um2": round(area, 4)}
+            for master, (cnt, area) in sorted(gates.items(), key=lambda kv: (-kv[1][1], kv[0]))
+        }
+        inserted_map = {
+            label: {"count": inserted.get(label, (0, 0.0))[0], "area_um2": round(inserted.get(label, (0, 0.0))[1], 4)}
+            for label in [l for l, _ in INSERTED_CATEGORIES] + ["tie cells", "other repair"]
+        }
+        inserted_map["tap cells"] = {"count": welltap[0], "area_um2": round(welltap[1], 4)}
+        inserted_map["filler cells"] = {"count": filler[0], "area_um2": round(filler[1], 4)}
+        payload = build_metrics_payload(
+            flow="hardening",
+            config={
+                "isa": args.isa,
+                "pdk": "nangate45",
+                "clock_period_ns": round(float(period), 4),
+                "core_utilization_target_pct": summary["core_utilization_target_pct"],
+                "place_density": summary["place_density"],
+                "parasitics": summary["parasitics"],
+            },
+            metrics=metrics,
+            hierarchy=hier_map,
+            details={"gates": gates_map, "inserted": inserted_map},
+        )
+        write_metrics_json(args.metrics_json, payload)
 
     width = len(header)
     print("\n" + "=" * width)

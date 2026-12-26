@@ -13,7 +13,7 @@ make synthesize images UTOSS_RISCV_CONFIG=RV32I
 2. `scripts/plot_placement.py` draws the figure from those files with matplotlib (deterministic,
    compressed with `optipng`).
 
-CI redraws the figures on every PR and the `update-generated-images` job automatically commits any
+CI redraws the figures on every PR and the `update-metrics-and-images` job automatically commits any
 updated figures back to internal PR branches (they are also uploaded as `ecp5-images-<config>`
 artifacts). You can also run `make test_images UTOSS_RISCV_CONFIG=<config>` locally to check for
 drift.
