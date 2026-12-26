@@ -198,6 +198,72 @@
         "setup_wns_ns": 2.895,
         "setup_wns_ns_std": 0.4221
       }
+    },
+    "RV32IZicond": {
+      "coremark": {
+        "cpi": 1.652423,
+        "ipc": 0.605172,
+        "coremark_per_mhz": 0.840021,
+        "cycles": 1190447,
+        "instret": 720425,
+        "stall_pct": 1.8275,
+        "flush_pct": 25.1036
+      },
+      "embench": {
+        "passed": 19,
+        "total": 19,
+        "geomean_cpi": 1.450933,
+        "geomean_ipc": 0.689212,
+        "aggregate_cpi": 1.577041,
+        "stall_pct": 0.5519,
+        "flush_pct": 24.0255
+      },
+      "hardening": {
+        "pdk": "nangate45",
+        "clock_period_ns": 10.0,
+        "std_cell_area_um2": 68921.93,
+        "die_area_um2": 111910.3209,
+        "core_util_pct": 63.4028,
+        "total_cells": 30448,
+        "fmax_mhz": 263.8589,
+        "setup_wns_ns": 6.2101,
+        "power_internal_mw": 5.561996,
+        "power_switching_mw": 1.804354,
+        "power_leakage_mw": 1.512312,
+        "power_total_mw": 8.878662
+      },
+      "ecp5": {
+        "seeds": 10,
+        "device": "LFE5U-25F-7BG256I",
+        "lut4": 5209.0,
+        "lut4_std": 0.0,
+        "ff": 1694.0,
+        "ff_std": 0.0,
+        "bram": 2.0,
+        "bram_std": 0.0,
+        "dsp": 0.0,
+        "dsp_std": 0.0,
+        "fmax_mhz": 33.2348,
+        "fmax_mhz_std": 0.7858,
+        "setup_wns_ns": 69.8961,
+        "setup_wns_ns_std": 0.7036
+      },
+      "de1-soc": {
+        "seeds": 10,
+        "device": "5CSEMA5F31C6",
+        "alms": 1568.9,
+        "alms_std": 12.5472,
+        "registers": 1569.5,
+        "registers_std": 1.4337,
+        "ram_blocks": 8.0,
+        "ram_blocks_std": 0.0,
+        "dsp_blocks": 0.0,
+        "dsp_blocks_std": 0.0,
+        "fmax_mhz": 59.9213,
+        "fmax_mhz_std": 2.118,
+        "setup_wns_ns": 3.292,
+        "setup_wns_ns_std": 0.6117
+      }
     }
   }
 }

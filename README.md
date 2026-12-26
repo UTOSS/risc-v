@@ -72,6 +72,19 @@ UTOSS' 5-stage pipelined RISC-V core with synchronous memory support.
       <td align="right">1,688</td>
       <td align="right">58.5</td>
     </tr>
+    <tr>
+      <td align="left"><code>RV32IZicond</code></td>
+      <td align="right">0.605</td>
+      <td align="right">0.84</td>
+      <td align="right">0.689</td>
+      <td align="right">68,922</td>
+      <td align="right">263.9</td>
+      <td align="right">8.88</td>
+      <td align="right">5,209</td>
+      <td align="right">33.2</td>
+      <td align="right">1,569</td>
+      <td align="right">59.9</td>
+    </tr>
   </tbody>
 </table>
 
@@ -106,6 +119,12 @@ UTOSS' 5-stage pipelined RISC-V core with synchronous memory support.
       <td align="center"><a href="envs/hardening/images/RV32IZicsr/modules.png"><img src="envs/hardening/images/RV32IZicsr/modules_clean.png" alt="RV32IZicsr Nangate45 modules" width="260" /></a></td>
       <td align="center"><a href="envs/ecp5/trellis/images/RV32IZicsr/placement.png"><img src="envs/ecp5/trellis/images/RV32IZicsr/placement_clean.png" alt="RV32IZicsr ECP5 placement" width="260" /></a></td>
       <td align="center"><a href="envs/de1-soc/quartus/images/RV32IZicsr/placement.png"><img src="envs/de1-soc/quartus/images/RV32IZicsr/placement_clean.png" alt="RV32IZicsr DE1-SoC placement" width="260" /></a></td>
+    </tr>
+    <tr>
+      <td align="left"><code>RV32IZicond</code></td>
+      <td align="center"><a href="envs/hardening/images/RV32IZicond/modules.png"><img src="envs/hardening/images/RV32IZicond/modules_clean.png" alt="RV32IZicond Nangate45 modules" width="260" /></a></td>
+      <td align="center"><a href="envs/ecp5/trellis/images/RV32IZicond/placement.png"><img src="envs/ecp5/trellis/images/RV32IZicond/placement_clean.png" alt="RV32IZicond ECP5 placement" width="260" /></a></td>
+      <td align="center"><a href="envs/de1-soc/quartus/images/RV32IZicond/placement.png"><img src="envs/de1-soc/quartus/images/RV32IZicond/placement_clean.png" alt="RV32IZicond DE1-SoC placement" width="260" /></a></td>
     </tr>
     <tr>
       <td align="left"><strong>Legend</strong></td>
