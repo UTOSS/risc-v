@@ -340,6 +340,44 @@ def render_markdown_section(summary: Mapping[str, Any]) -> str:
         "</table>",
         "",
         f"<sub>{' · '.join(seed_notes)} · Machine-readable snapshot: <a href=\"docs/metrics.json\"><code>docs/metrics.json</code></a>.</sub>",
+        "",
+        "### Placement",
+        "",
+        "<table>",
+        "  <thead>",
+        "    <tr>",
+        '      <th align="left">Config</th>',
+        '      <th align="center">Nangate45 (Modules)</th>',
+        '      <th align="center">ECP5 (Tile Usage)</th>',
+        '      <th align="center">DE1-SoC (Tile Usage)</th>',
+        "    </tr>",
+        "  </thead>",
+        "  <tbody>",
+    ]
+    for cfg in sorted(configs.keys(), key=_config_sort_key):
+        n45_img = f"envs/hardening/images/{cfg}/modules_clean.png"
+        n45_full = f"envs/hardening/images/{cfg}/modules.png"
+        ecp5_img = f"envs/ecp5/trellis/images/{cfg}/placement_clean.png"
+        ecp5_full = f"envs/ecp5/trellis/images/{cfg}/placement.png"
+        de1_img = f"envs/de1-soc/quartus/images/{cfg}/placement_clean.png"
+        de1_full = f"envs/de1-soc/quartus/images/{cfg}/placement.png"
+        lines += [
+            "    <tr>",
+            f'      <td align="left"><code>{cfg}</code></td>',
+            f'      <td align="center"><a href="{n45_full}"><img src="{n45_img}" alt="{cfg} Nangate45 modules" width="260" /></a></td>',
+            f'      <td align="center"><a href="{ecp5_full}"><img src="{ecp5_img}" alt="{cfg} ECP5 placement" width="260" /></a></td>',
+            f'      <td align="center"><a href="{de1_full}"><img src="{de1_img}" alt="{cfg} DE1-SoC placement" width="260" /></a></td>',
+            "    </tr>",
+        ]
+    lines += [
+        "    <tr>",
+        '      <td align="left"><strong>Legend</strong></td>',
+        '      <td align="center" valign="top"><img src="docs/images/legend_nangate45.png" alt="Nangate45 module legend" width="260" /></td>',
+        '      <td align="center" valign="top"><img src="docs/images/legend_ecp5.png" alt="ECP5 placement legend" width="260" /></td>',
+        '      <td align="center" valign="top"><img src="docs/images/legend_de1_soc.png" alt="DE1-SoC placement legend" width="260" /></td>',
+        "    </tr>",
+        "  </tbody>",
+        "</table>",
     ]
     return "\n".join(lines)
 
@@ -378,7 +416,7 @@ def _run_local_benchmarks(repo_root: Path, cfg: str, arts_dir: Path) -> None:
 
 def _run_local_hardening(repo_root: Path, cfg: str, arts_dir: Path) -> None:
     hdir = repo_root / "envs" / "hardening"
-    _run_cmd(["make", "harden_pnr", f"UTOSS_RISCV_CONFIG={cfg}"], cwd=hdir)
+    _run_cmd(["make", "harden", f"UTOSS_RISCV_CONFIG={cfg}"], cwd=hdir)
     dest = arts_dir / f"hardening-reports-{cfg}" / "metrics"
     dest.mkdir(parents=True, exist_ok=True)
     shutil.copy2(hdir / "metrics" / "metrics.json", dest / "metrics.json")
@@ -387,9 +425,11 @@ def _run_local_hardening(repo_root: Path, cfg: str, arts_dir: Path) -> None:
 def _run_local_ecp5(repo_root: Path, cfg: str, seeds: Sequence[int], arts_dir: Path) -> None:
     _run_cmd(["make"], cwd=repo_root / "envs" / "ecp5" / "poc")
     tdir = repo_root / "envs" / "ecp5" / "trellis"
-    for seed in seeds:
+    for idx, seed in enumerate(seeds):
         _run_cmd(["make", "synthesize", f"UTOSS_RISCV_CONFIG={cfg}", f"PNR_SEED={seed}"], cwd=tdir)
         _run_cmd(["make", "pretty-metrics", f"UTOSS_RISCV_CONFIG={cfg}", f"PNR_SEED={seed}"], cwd=tdir)
+        if idx == 0:
+            _run_cmd(["make", "images", f"UTOSS_RISCV_CONFIG={cfg}"], cwd=tdir)
         dest = arts_dir / f"ecp5-reports-{cfg}" / f"seed-{seed}"
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copy2(tdir / "metrics" / "metrics.json", dest / "metrics.json")
@@ -398,13 +438,15 @@ def _run_local_ecp5(repo_root: Path, cfg: str, seeds: Sequence[int], arts_dir: P
 def _run_local_de1_soc(repo_root: Path, cfg: str, seeds: Sequence[int], arts_dir: Path) -> None:
     _run_cmd(["make"], cwd=repo_root / "envs" / "de1-soc" / "poc")
     qdir = repo_root / "envs" / "de1-soc" / "quartus"
-    for seed in seeds:
+    for idx, seed in enumerate(seeds):
         _run_cmd(["make", "synthesize", f"UTOSS_RISCV_CONFIG={cfg}", f"PNR_SEED={seed}"], cwd=qdir)
         for stale in ("fitter_utilization.csv", "fitter_utilization.pretty.txt", "metrics.json"):
             p = qdir / "metrics" / stale
             if p.exists():
                 p.unlink()
         _run_cmd(["make", "pretty-metrics", f"UTOSS_RISCV_CONFIG={cfg}", f"PNR_SEED={seed}"], cwd=qdir)
+        if idx == 0:
+            _run_cmd(["make", "images", f"UTOSS_RISCV_CONFIG={cfg}"], cwd=qdir)
         dest = arts_dir / f"de1-soc-quartus-reports-{cfg}" / f"seed-{seed}" / "metrics"
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copy2(qdir / "metrics" / "metrics.json", dest / "metrics.json")

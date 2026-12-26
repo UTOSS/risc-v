@@ -36,10 +36,28 @@ MODULES = [
     ("core.u_memory_stage",                   "memory_stage",                   "#8172B3"),
     ("core.u_write_back_stage",               "write_back_stage",               "#937860"),
     ("core.u_hazard_unit",                    "hazard_unit",                    "#DA8BC3"),
+    ("core.u_csr_data",                       "csr (Zicsr)",                    "#17BECF"),
+    ("core.u_csr_wb",                         "csr (Zicsr)",                    "#17BECF"),
+    ("core.u_csr_decode",                     "csr (Zicsr)",                    "#17BECF"),
     ("core",                                  "core glue logic",                "#8C8C8C"),
 ]
 INSERTED = ("inserted by OpenROAD (buffers, tie cells)", "#CFCFCF")
 UNASSIGNED = ("other", "#E5E5E5")
+
+CLEAN_LEGEND_ITEMS = [
+    ("memory_map",          "#4C72B0"),
+    ("fetch_stage",         "#DD8452"),
+    ("decode_stage.RegFile","#55A868"),
+    ("decode_stage (rest)", "#8CD17D"),
+    ("execute_stage.alu",   "#C44E52"),
+    ("execute_stage (rest)","#FF9D9A"),
+    ("memory_stage",        "#8172B3"),
+    ("write_back_stage",    "#937860"),
+    ("hazard_unit",         "#DA8BC3"),
+    ("csr (Zicsr)",         "#17BECF"),
+    ("core glue logic",     "#8C8C8C"),
+    ("inserted / other",    "#CFCFCF"),
+]
 
 SEQ_MARKERS = ("DFF", "DLH", "DLL", "SDFF")
 
@@ -369,6 +387,84 @@ def fig_modules(stage_dir, out, config):
     save(fig, out)
 
 
+def _classify_clean(c):
+    if c["origin"] == "TIMING":
+        return "inserted / other"
+    name = c["name"]
+    for prefix, label, _ in MODULES:
+        if name.startswith(prefix + "."):
+            return "memory_map" if label.startswith("memory_map") else label
+    return "inserted / other"
+
+
+def fig_modules_clean(stage_dir, out, config):
+    """Square per-module layout plot with no title, legend, or stats (for README grid)."""
+    meta = read_meta(stage_dir)
+    cells = read_cells(stage_dir)
+
+    fig = plt.figure(figsize=(6.0, 6.0), dpi=DPI)
+    ax = fig.add_axes([0.02, 0.02, 0.96, 0.96])
+    dx0, dy0, dx1, dy1 = meta["die"]
+    pad = 0.015 * (dx1 - dx0)
+    ax.set_xlim(dx0 - pad, dx1 + pad)
+    ax.set_ylim(dy0 - pad, dy1 + pad)
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+
+    draw_outlines(ax, meta, label=False)
+
+    groups = OrderedDict((label, []) for label, _ in CLEAN_LEGEND_ITEMS)
+    for c in logic_cells(cells):
+        groups[_classify_clean(c)].append(c["box"])
+
+    color_map = dict(CLEAN_LEGEND_ITEMS)
+    if groups["inserted / other"]:
+        add_boxes(ax, groups["inserted / other"], color_map["inserted / other"], zorder=2)
+    z = 3
+    for label, color in CLEAN_LEGEND_ITEMS:
+        if label == "inserted / other" or not groups[label]:
+            continue
+        add_boxes(ax, groups[label], color, zorder=z)
+        z += 1
+
+    save(fig, out)
+
+
+def fig_modules_legend(out):
+    """Compact 2-column legend card for Nangate45 modules_clean.png."""
+    from matplotlib.patches import FancyBboxPatch
+
+    ncols = 2
+    nrows = (len(CLEAN_LEGEND_ITEMS) + ncols - 1) // ncols
+    col_w = 2.05
+    row_h = 0.34
+    pad_x, pad_y = 0.14, 0.12
+    total_w = ncols * col_w + 2 * pad_x
+    total_h = nrows * row_h + 2 * pad_y
+
+    fig, ax = plt.subplots(figsize=(total_w, total_h), dpi=160)
+    ax.set_axis_off()
+    ax.set_xlim(0.0, total_w)
+    ax.set_ylim(0.0, total_h)
+    ax.add_patch(FancyBboxPatch((0.04, 0.04), total_w - 0.08, total_h - 0.08,
+                                boxstyle="round,pad=0.02,rounding_size=0.08",
+                                facecolor="#f9fafb", edgecolor="#e5e7eb", linewidth=0.9, zorder=1))
+    sw = 0.20
+    for idx, (label, color) in enumerate(CLEAN_LEGEND_ITEMS):
+        r, c = idx // ncols, idx % ncols
+        x0 = pad_x + c * col_w + 0.05
+        yc = total_h - pad_y - (r + 0.5) * row_h
+        ax.add_patch(FancyBboxPatch((x0, yc - sw / 2), sw, sw,
+                                    boxstyle="round,pad=0.0,rounding_size=0.03",
+                                    facecolor=color, edgecolor="#374151", linewidth=0.5, zorder=2))
+        ax.text(x0 + sw + 0.09, yc, label, ha="left", va="center", fontsize=8.4, color="#1f2937", zorder=3)
+
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    fig.savefig(out, dpi=160, bbox_inches="tight", pad_inches=0.04, metadata={"Software": None})
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
 def fig_congestion(stage_dir, out, config):
     meta = read_meta(stage_dir)
     xs, ys, grid = read_heatmap(os.path.join(stage_dir, "routing_heatmap.csv"))
@@ -396,19 +492,21 @@ def fig_congestion(stage_dir, out, config):
 
 
 FIGURES = [
-    ("floorplan.png",  "1_floorplan", fig_floorplan),
-    ("placement.png",  "2_place",     fig_placement),
-    ("clocktree.png",  "3_cts",       fig_clock_tree),
-    ("modules.png",    "top",         fig_modules),
-    ("congestion.png", "top",         fig_congestion),
+    ("floorplan.png",     "1_floorplan", fig_floorplan),
+    ("placement.png",     "2_place",     fig_placement),
+    ("clocktree.png",     "3_cts",       fig_clock_tree),
+    ("modules.png",       "top",         fig_modules),
+    ("modules_clean.png", "top",         fig_modules_clean),
+    ("congestion.png",    "top",         fig_congestion),
 ]
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--dump-dir", required=True, help="output of scripts/dump_layout.tcl, one dir per stage")
-    p.add_argument("--out-dir", required=True, help="where to write the PNG figures")
-    p.add_argument("--config", required=True, help="UTOSS_RISCV_CONFIG, shown in the figure titles")
+    p.add_argument("--dump-dir", help="output of scripts/dump_layout.tcl, one dir per stage")
+    p.add_argument("--out-dir", help="where to write the PNG figures")
+    p.add_argument("--config", help="UTOSS_RISCV_CONFIG, shown in the figure titles")
+    p.add_argument("--legend-out", help="optional path to write standalone Nangate45 modules legend PNG")
     args = p.parse_args()
 
     plt.rcParams.update({
@@ -418,9 +516,12 @@ def main():
         "savefig.facecolor": "white",
         "path.simplify": False,
     })
-    os.makedirs(args.out_dir, exist_ok=True)
-    for name, stage, func in FIGURES:
-        func(os.path.join(args.dump_dir, stage), os.path.join(args.out_dir, name), args.config)
+    if args.legend_out:
+        fig_modules_legend(args.legend_out)
+    if args.dump_dir and args.out_dir and args.config:
+        os.makedirs(args.out_dir, exist_ok=True)
+        for name, stage, func in FIGURES:
+            func(os.path.join(args.dump_dir, stage), os.path.join(args.out_dir, name), args.config)
 
 
 if __name__ == "__main__":

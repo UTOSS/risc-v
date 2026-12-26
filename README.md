@@ -76,6 +76,45 @@ UTOSS' 5-stage pipelined RISC-V core with synchronous memory support.
 </table>
 
 <sub>ECP5: 10-seed mean · DE1-SoC: 10-seed mean · Nangate45: post-PnR OpenROAD/OpenSTA @ 10 ns typical corner · Machine-readable snapshot: <a href="docs/metrics.json"><code>docs/metrics.json</code></a>.</sub>
+
+### Placement
+
+<table>
+  <thead>
+    <tr>
+      <th align="left">Config</th>
+      <th align="center">Nangate45 (Modules)</th>
+      <th align="center">ECP5 (Tile Usage)</th>
+      <th align="center">DE1-SoC (Tile Usage)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="left"><code>RV32I</code></td>
+      <td align="center"><a href="envs/hardening/images/RV32I/modules.png"><img src="envs/hardening/images/RV32I/modules_clean.png" alt="RV32I Nangate45 modules" width="260" /></a></td>
+      <td align="center"><a href="envs/ecp5/trellis/images/RV32I/placement.png"><img src="envs/ecp5/trellis/images/RV32I/placement_clean.png" alt="RV32I ECP5 placement" width="260" /></a></td>
+      <td align="center"><a href="envs/de1-soc/quartus/images/RV32I/placement.png"><img src="envs/de1-soc/quartus/images/RV32I/placement_clean.png" alt="RV32I DE1-SoC placement" width="260" /></a></td>
+    </tr>
+    <tr>
+      <td align="left"><code>RV32IZbb_Zbkb</code></td>
+      <td align="center"><a href="envs/hardening/images/RV32IZbb_Zbkb/modules.png"><img src="envs/hardening/images/RV32IZbb_Zbkb/modules_clean.png" alt="RV32IZbb_Zbkb Nangate45 modules" width="260" /></a></td>
+      <td align="center"><a href="envs/ecp5/trellis/images/RV32IZbb_Zbkb/placement.png"><img src="envs/ecp5/trellis/images/RV32IZbb_Zbkb/placement_clean.png" alt="RV32IZbb_Zbkb ECP5 placement" width="260" /></a></td>
+      <td align="center"><a href="envs/de1-soc/quartus/images/RV32IZbb_Zbkb/placement.png"><img src="envs/de1-soc/quartus/images/RV32IZbb_Zbkb/placement_clean.png" alt="RV32IZbb_Zbkb DE1-SoC placement" width="260" /></a></td>
+    </tr>
+    <tr>
+      <td align="left"><code>RV32IZicsr</code></td>
+      <td align="center"><a href="envs/hardening/images/RV32IZicsr/modules.png"><img src="envs/hardening/images/RV32IZicsr/modules_clean.png" alt="RV32IZicsr Nangate45 modules" width="260" /></a></td>
+      <td align="center"><a href="envs/ecp5/trellis/images/RV32IZicsr/placement.png"><img src="envs/ecp5/trellis/images/RV32IZicsr/placement_clean.png" alt="RV32IZicsr ECP5 placement" width="260" /></a></td>
+      <td align="center"><a href="envs/de1-soc/quartus/images/RV32IZicsr/placement.png"><img src="envs/de1-soc/quartus/images/RV32IZicsr/placement_clean.png" alt="RV32IZicsr DE1-SoC placement" width="260" /></a></td>
+    </tr>
+    <tr>
+      <td align="left"><strong>Legend</strong></td>
+      <td align="center" valign="top"><img src="docs/images/legend_nangate45.png" alt="Nangate45 module legend" width="260" /></td>
+      <td align="center" valign="top"><img src="docs/images/legend_ecp5.png" alt="ECP5 placement legend" width="260" /></td>
+      <td align="center" valign="top"><img src="docs/images/legend_de1_soc.png" alt="DE1-SoC placement legend" width="260" /></td>
+    </tr>
+  </tbody>
+</table>
 <!-- HEADLINE_METRICS_END -->
 
 ## Getting Started

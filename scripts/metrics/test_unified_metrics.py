@@ -539,6 +539,13 @@ class TestReadmeMetricsUpdater(unittest.TestCase):
             self.assertIn('<td align="right">59.0</td>', rendered)
             self.assertIn("ECP5: 2-seed mean", rendered)
             self.assertIn("DE1-SoC: 2-seed mean", rendered)
+            self.assertIn("### Placement", rendered)
+            self.assertIn('src="envs/hardening/images/RV32I/modules_clean.png"', rendered)
+            self.assertIn('src="envs/ecp5/trellis/images/RV32I/placement_clean.png"', rendered)
+            self.assertIn('src="envs/de1-soc/quartus/images/RV32I/placement_clean.png"', rendered)
+            self.assertIn('src="docs/images/legend_nangate45.png"', rendered)
+            self.assertIn('src="docs/images/legend_ecp5.png"', rendered)
+            self.assertIn('src="docs/images/legend_de1_soc.png"', rendered)
             self.assertIn("## Footer", rendered)
 
             # `--from-summary --check` should pass cleanly when README matches
