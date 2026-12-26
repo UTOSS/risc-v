@@ -74,7 +74,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Test metrics diff scripts
         run: make test-metrics-diff
@@ -88,7 +88,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: lint sources
         run: make svlint
@@ -117,7 +117,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configure git safe directory
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -134,7 +134,7 @@ jobs:
 
       # the diagrams CI generated, so they can be downloaded and committed if a local export differs
       - name: Upload diagrams
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && steps.test-diagrams.outcome != 'skipped'
         with:
           name: diagrams
@@ -154,14 +154,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run PyUVM verification
         run: make test_pyuvm
 
       - name: Upload PyUVM results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pyuvm-results
           path: test/PyUVM/results-*.xml
@@ -185,7 +185,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build top
         id: build-top
@@ -199,7 +199,7 @@ jobs:
         run: make run_tb UTOSS_RISCV_CONFIG=${{ matrix.config }}
 
       - name: Upload VCD files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: steps.build-testbench.outcome == 'success'
         with:
           name: vcd-files-${{ matrix.config }}
@@ -220,7 +220,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build DUT
         run: make riscof_build_dut UTOSS_RISCV_CONFIG=${{ matrix.config }}
@@ -236,7 +236,7 @@ jobs:
 
       - name: Upload RISCOF report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: riscof-report-${{ matrix.config }}
           path: |
@@ -258,7 +258,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run riscv-dv
         env:
@@ -267,7 +267,7 @@ jobs:
 
       - name: Upload riscv-dv logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: riscv-dv-logs-${{ matrix.config }}
           path: test/utoss_riscv_dv/logs/**
@@ -287,7 +287,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run mcy
         env:
@@ -296,7 +296,7 @@ jobs:
 
       - name: Upload mcy logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mcy-logs-${{ matrix.config }}
           path: |
@@ -338,7 +338,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build PoC
         id: build-poc
@@ -362,7 +362,7 @@ jobs:
 
       # the figures CI drew are committed to internal PRs by the update-metrics-and-images job below
       - name: Upload placement figures
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && matrix.seed == 1 && steps.images.outcome == 'success'
         with:
           name: de1-soc-images-${{ matrix.config }}
@@ -370,7 +370,7 @@ jobs:
           retention-days: 7
 
       - name: Upload VCD file
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: matrix.seed == 1 && steps.build-poc.outcome == 'success'
         with:
           name: de1-soc-tb-vcd-${{ matrix.config }}
@@ -378,14 +378,14 @@ jobs:
           retention-days: 7
 
       - name: Upload SOF
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: matrix.seed == 1 && steps.synthesize.outcome == 'success'
         with:
           name: de1-soc-sof-${{ matrix.config }}
           path: envs/de1-soc/quartus/output_files/utoss-risc-v.sof
 
       - name: Upload Quartus reports (seed ${{ matrix.seed }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: steps.synthesize.outcome == 'success'
         with:
           name: de1-soc-quartus-reports-${{ matrix.config }}-seed-${{ matrix.seed }}
@@ -407,7 +407,7 @@ jobs:
 
     steps:
       - name: Download per-seed Quartus reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: de1-soc-quartus-reports-${{ matrix.config }}-seed-*
           path: raw-reports
@@ -431,7 +431,7 @@ jobs:
           echo "Bundled $count DE1-SoC seed report(s) for ${{ matrix.config }}"
 
       - name: Upload bundled Quartus reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: de1-soc-quartus-reports-${{ matrix.config }}
           path: reports/
@@ -455,16 +455,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download PR Quartus reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: de1-soc-quartus-reports-${{ matrix.config }}
           path: pr-reports
 
       - name: Download base branch Quartus reports
-        uses: dawidd6/action-download-artifact@v3
+        uses: dawidd6/action-download-artifact@v28
         continue-on-error: true
         id: download-base
         with:
@@ -483,7 +483,7 @@ jobs:
           DIFF_OUT_DIR=metric-diff
 
       - name: Upload per-config metrics diff
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: de1-soc-synthesis-metrics-diff-${{ matrix.config }}
           path: |
@@ -506,7 +506,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build PoC
         id: build-poc
@@ -530,7 +530,7 @@ jobs:
 
       # the figures CI drew are committed to internal PRs by the update-metrics-and-images job below
       - name: Upload placement figures
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && matrix.seed == 1 && steps.images.outcome == 'success'
         with:
           name: ecp5-images-${{ matrix.config }}
@@ -538,7 +538,7 @@ jobs:
           retention-days: 7
 
       - name: Upload VCD file
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: matrix.seed == 1 && steps.build-poc.outcome == 'success'
         with:
           name: ecp5-tb-vcd-${{ matrix.config }}
@@ -546,14 +546,14 @@ jobs:
           retention-days: 7
 
       - name: Upload bitstream
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: matrix.seed == 1 && steps.synthesize.outcome == 'success'
         with:
           name: ecp5-bitstream-${{ matrix.config }}
           path: envs/ecp5/trellis/out/utoss-risc-v.bit
 
       - name: Upload ECP5 reports (seed ${{ matrix.seed }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: steps.synthesize.outcome == 'success'
         with:
           name: ecp5-reports-${{ matrix.config }}-seed-${{ matrix.seed }}
@@ -575,7 +575,7 @@ jobs:
 
     steps:
       - name: Download per-seed ECP5 reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: ecp5-reports-${{ matrix.config }}-seed-*
           path: raw-reports
@@ -599,7 +599,7 @@ jobs:
           echo "Bundled $count ECP5 seed report(s) for ${{ matrix.config }}"
 
       - name: Upload bundled ECP5 reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ecp5-reports-${{ matrix.config }}
           path: reports/
@@ -620,16 +620,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download PR ECP5 reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ecp5-reports-${{ matrix.config }}
           path: pr-reports
 
       - name: Download base branch ECP5 reports
-        uses: dawidd6/action-download-artifact@v3
+        uses: dawidd6/action-download-artifact@v28
         continue-on-error: true
         id: download-base
         with:
@@ -648,7 +648,7 @@ jobs:
           DIFF_OUT_DIR=metric-diff
 
       - name: Upload per-config metrics diff
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ecp5-synthesis-metrics-diff-${{ matrix.config }}
           path: |
@@ -671,7 +671,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Harden (pre-PnR)
         id: harden_pre_pnr
@@ -683,7 +683,7 @@ jobs:
 
       # the images CI rendered are committed to internal PRs by the update-metrics-and-images job below
       - name: Upload layout images
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && steps.harden.outcome == 'success'
         with:
           name: hardening-images-${{ matrix.config }}
@@ -692,7 +692,7 @@ jobs:
 
       # upload even if PnR failed so the pre-PnR reports and the PnR log are still available
       - name: Upload Hardening reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always() && steps.harden_pre_pnr.outcome == 'success'
         with:
           name: hardening-reports-${{ matrix.config }}
@@ -732,27 +732,27 @@ jobs:
 
     steps:
       - name: Checkout PR branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download DE1-SoC placement images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: de1-soc-images-*
           path: image-artifacts/de1-soc
 
       - name: Download ECP5 placement images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: ecp5-images-*
           path: image-artifacts/ecp5
 
       - name: Download hardening images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: hardening-images-*
@@ -787,7 +787,7 @@ jobs:
           needs.ecp5-reports.result == 'success' &&
           needs.hardening.result == 'success' &&
           needs.benchmarks.result == 'success'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: de1-soc-quartus-reports-*
           path: metrics-artifacts
@@ -798,7 +798,7 @@ jobs:
           needs.ecp5-reports.result == 'success' &&
           needs.hardening.result == 'success' &&
           needs.benchmarks.result == 'success'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: ecp5-reports-*
           path: metrics-artifacts
@@ -809,7 +809,7 @@ jobs:
           needs.ecp5-reports.result == 'success' &&
           needs.hardening.result == 'success' &&
           needs.benchmarks.result == 'success'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: hardening-reports-*
           path: metrics-artifacts
@@ -820,7 +820,7 @@ jobs:
           needs.ecp5-reports.result == 'success' &&
           needs.hardening.result == 'success' &&
           needs.benchmarks.result == 'success'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: benchmark-reports-*
           path: metrics-artifacts
@@ -880,16 +880,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download PR Hardening reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: hardening-reports-${{ matrix.config }}
           path: pr-reports
 
       - name: Download base branch Hardening reports
-        uses: dawidd6/action-download-artifact@v3
+        uses: dawidd6/action-download-artifact@v28
         continue-on-error: true
         id: download-base
         with:
@@ -908,7 +908,7 @@ jobs:
           DIFF_OUT_DIR=metric-diff
 
       - name: Upload per-config metrics diff
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: hardening-metrics-diff-${{ matrix.config }}
           path: |
@@ -931,7 +931,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Run CoreMark
         run: make -C benchmarks/coremark run UTOSS_RISCV_CONFIG=${{ matrix.config }}
@@ -949,7 +949,7 @@ jobs:
           cp "benchmarks/embench/out/${{ matrix.config }}/metrics.json" benchmark-reports/embench_metrics.json
 
       - name: Upload benchmark reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmark-reports-${{ matrix.config }}
           path: |
@@ -975,16 +975,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download PR benchmark reports
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: benchmark-reports-${{ matrix.config }}
           path: pr-reports
 
       - name: Download base branch benchmark reports
-        uses: dawidd6/action-download-artifact@v3
+        uses: dawidd6/action-download-artifact@v28
         continue-on-error: true
         id: download-base
         with:
@@ -1003,7 +1003,7 @@ jobs:
           DIFF_OUT_DIR=metric-diff
 
       - name: Upload per-config benchmark metrics diff
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmarks-metrics-diff-${{ matrix.config }}
           path: |
@@ -1031,33 +1031,33 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download per-config DE1-SoC metrics diff artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: de1-soc-synthesis-metrics-diff-*
           path: metrics-diff
 
       - name: Download per-config ECP5 metrics diff artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: ecp5-synthesis-metrics-diff-*
           path: metrics-diff
 
       - name: Download per-config Hardening metrics diff artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: hardening-metrics-diff-*
           path: metrics-diff
 
       - name: Download per-config Benchmark metrics diff artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           pattern: benchmarks-metrics-diff-*
@@ -1071,7 +1071,7 @@ jobs:
 
       - name: Upload combined metrics diff report
         id: upload-report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: metrics-diff-report
           path: |
@@ -1099,7 +1099,7 @@ jobs:
         run: cat comparison-pr.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Post comment on PR
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const script = require('./.github/scripts/metrics-diff/post_comment.js');
