@@ -262,13 +262,155 @@ def fig_placement(plc, ebr, dsp, io_tiles, summary, out, config):
     save(fig, out)
 
 
+def fig_placement_clean(plc, ebr, dsp, io_tiles, out):
+    """Square ECP5 tile-usage placement plot with no title, legend, or stats (for README grid)."""
+    core_tiles = set(plc) | ebr | dsp
+    xs = [x for x, _ in core_tiles]
+    ys = [y for _, y in core_tiles]
+    pad = 2
+    x0, x1 = max(0, min(xs) - pad), max(xs) + pad + 1
+    y0, y1 = max(0, min(ys) - pad), max(ys) + pad + 1
+    span = max(x1 - x0, y1 - y0)
+    x0, x1 = _fit_span(x0, x1, span)
+    y0, y1 = _fit_span(y0, y1, span)
+    visible_io = sorted(t for t in io_tiles if x0 <= t[0] < x1 and y0 <= t[1] < y1)
+
+    fig = plt.figure(figsize=(6.0, 6.0), dpi=DPI)
+    ax = fig.add_axes([0.02, 0.02, 0.96, 0.96])
+
+    ax.add_collection(
+        PolyCollection(
+            [square(x, y) for x in range(x0, x1) for y in range(y0, y1)],
+            facecolors="none",
+            edgecolors=GRID_COLOR,
+            linewidths=0.4,
+            zorder=1,
+        )
+    )
+
+    norm = Normalize(0, 1)
+    plcs = sorted(plc)
+    ax.add_collection(
+        PolyCollection(
+            [square(x, y) for x, y in plcs],
+            facecolors=[PLC_CMAP(norm(min(plc[t], PLC_SITES) / PLC_SITES)) for t in plcs],
+            edgecolors="white",
+            linewidths=0.45,
+            zorder=2,
+        )
+    )
+    if ebr:
+        ax.add_collection(
+            PolyCollection(
+                [square(x, y) for x, y in sorted(ebr)],
+                facecolors=EBR_COLOR,
+                edgecolors="white",
+                linewidths=0.45,
+                zorder=2,
+            )
+        )
+    if dsp:
+        ax.add_collection(
+            PolyCollection(
+                [square(x, y) for x, y in sorted(dsp)],
+                facecolors=DSP_COLOR,
+                edgecolors="white",
+                linewidths=0.45,
+                zorder=2,
+            )
+        )
+    if visible_io:
+        ax.add_collection(
+            PolyCollection(
+                [square(x, y) for x, y in visible_io],
+                facecolors=IO_COLOR,
+                edgecolors="white",
+                linewidths=0.45,
+                zorder=3,
+            )
+        )
+
+    ax.set_xlim(x0, x1)
+    ax.set_ylim(y0, y1)
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_edgecolor("#222222")
+        spine.set_linewidth(1.2)
+    save(fig, out)
+
+
+def fig_placement_legend(out):
+    """Compact standalone legend card for ECP5 placement_clean.png."""
+    from matplotlib.patches import FancyBboxPatch
+
+    fig = plt.figure(figsize=(3.8, 1.85), dpi=160)
+    bg = fig.add_axes([0.0, 0.0, 1.0, 1.0])
+    bg.set_axis_off()
+    bg.set_xlim(0.0, 1.0)
+    bg.set_ylim(0.0, 1.0)
+    bg.add_patch(
+        FancyBboxPatch(
+            (0.015, 0.03),
+            0.97,
+            0.94,
+            boxstyle="round,pad=0.01,rounding_size=0.04",
+            facecolor="#f9fafb",
+            edgecolor="#e5e7eb",
+            linewidth=0.9,
+            zorder=1,
+        )
+    )
+
+    cax = fig.add_axes([0.08, 0.67, 0.84, 0.11])
+    norm = Normalize(0, 1)
+    cbar = fig.colorbar(
+        plt.cm.ScalarMappable(norm=norm, cmap=PLC_CMAP),
+        cax=cax,
+        orientation="horizontal",
+        format=PercentFormatter(1.0),
+    )
+    cbar.set_ticks([0, 0.25, 0.5, 0.75, 1.0])
+    cbar.ax.tick_params(labelsize=7.5)
+    cbar.outline.set_linewidth(0.5)
+    cax.set_title(f"PLC tile usage (sites / {PLC_SITES})", fontsize=8.5, loc="left", pad=4, color="#1f2937")
+
+    swatches = [
+        (EBR_COLOR, "DP16KD BRAM"),
+        (DSP_COLOR, "DSP block"),
+        (IO_COLOR, "TRELLIS_IO pin"),
+    ]
+    for idx, (color, label) in enumerate(swatches):
+        y = 0.36 - idx * 0.135
+        bg.add_patch(
+            FancyBboxPatch(
+                (0.08, y - 0.045),
+                0.055,
+                0.09,
+                boxstyle="round,pad=0.0,rounding_size=0.01",
+                facecolor=color,
+                edgecolor="#374151",
+                linewidth=0.5,
+                zorder=2,
+            )
+        )
+        bg.text(0.16, y, label, ha="left", va="center", fontsize=8.3, color="#1f2937", zorder=3)
+
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    fig.savefig(out, dpi=160, bbox_inches="tight", pad_inches=0.04, metadata={"Software": None})
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--placed-json", required=True, help="nextpnr-ecp5 --write JSON")
+    p.add_argument("--placed-json", help="nextpnr-ecp5 --write JSON")
     p.add_argument("--pnr-report", help="nextpnr-ecp5 --report JSON")
     p.add_argument("--device", default="LFE5U-25F-7BG256I", help="Target ECP5 part number")
-    p.add_argument("--out-dir", required=True, help="where to write the PNG figure")
-    p.add_argument("--config", required=True, help="UTOSS_RISCV_CONFIG, shown in the figure title")
+    p.add_argument("--out-dir", help="where to write the PNG figure")
+    p.add_argument("--config", help="UTOSS_RISCV_CONFIG, shown in the figure title")
+    p.add_argument("--legend-out", help="optional path to write standalone ECP5 placement legend PNG")
     args = p.parse_args()
 
     plt.rcParams.update(
@@ -279,18 +421,28 @@ def main():
             "path.simplify": False,
         }
     )
-    os.makedirs(args.out_dir, exist_ok=True)
-    plc, ebr, dsp, io_tiles = read_placement(args.placed_json)
-    summary = read_report_summary(args.pnr_report, args.device)
-    fig_placement(
-        plc,
-        ebr,
-        dsp,
-        io_tiles,
-        summary,
-        os.path.join(args.out_dir, "placement.png"),
-        args.config,
-    )
+    if args.legend_out:
+        fig_placement_legend(args.legend_out)
+    if args.placed_json and args.out_dir and args.config:
+        os.makedirs(args.out_dir, exist_ok=True)
+        plc, ebr, dsp, io_tiles = read_placement(args.placed_json)
+        summary = read_report_summary(args.pnr_report, args.device)
+        fig_placement(
+            plc,
+            ebr,
+            dsp,
+            io_tiles,
+            summary,
+            os.path.join(args.out_dir, "placement.png"),
+            args.config,
+        )
+        fig_placement_clean(
+            plc,
+            ebr,
+            dsp,
+            io_tiles,
+            os.path.join(args.out_dir, "placement_clean.png"),
+        )
 
 
 if __name__ == "__main__":

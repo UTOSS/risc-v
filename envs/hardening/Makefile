@@ -48,7 +48,9 @@ harden_pre_pnr:
 		--json $(OUT_DIR)/stats.json \
 		--csv $(METRICS_DIR)/synthesis_utilization.csv \
 		--pretty $(METRICS_DIR)/synthesis_utilization.pretty.txt \
-		--gates $(METRICS_DIR)/gate_breakdown.txt
+		--gates $(METRICS_DIR)/gate_breakdown.txt \
+		--metrics-json $(METRICS_DIR)/synth_metrics.json \
+		--isa $(UTOSS_RISCV_CONFIG)
 
 # synthesis + place & route + post-PnR metrics (without re-rendering checked-in layout PNGs)
 harden_pnr: harden_pre_pnr
@@ -59,7 +61,9 @@ harden_pnr: harden_pre_pnr
 		--csv $(METRICS_DIR)/pnr_utilization.csv \
 		--pretty $(METRICS_DIR)/pnr_utilization.pretty.txt \
 		--gates $(METRICS_DIR)/pnr_gate_breakdown.txt \
-		--timing $(METRICS_DIR)/pnr_timing.txt
+		--timing $(METRICS_DIR)/pnr_timing.txt \
+		--metrics-json $(METRICS_DIR)/metrics.json \
+		--isa $(UTOSS_RISCV_CONFIG)
 
 # full hardening: synthesis, place & route, metrics, and layout images
 harden: harden_pnr harden_images
