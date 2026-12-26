@@ -1,6 +1,7 @@
 `include "src/headers/params.svh"
 `include "src/headers/types.svh"
 `include "src/ext/m/types.svh"
+`include "src/ext/zicond/types.svh"
 `include "src/timescale.svh"
 
 module Instruction_Decode
@@ -25,6 +26,10 @@ module Instruction_Decode
 `ifdef UTOSS_RISCV__ENABLE_M_EXT
   , output logic is_div
   , output ext__m__types::m_div_control_t div_control
+`endif
+
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+  , output ext__zicond__types::zicond_control_t zicond_control
 `endif
 
 `ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
@@ -201,6 +206,15 @@ module Instruction_Decode
     , .is_div      ( is_div      )
     , .div_control ( div_control )
 `endif
+    );
+`endif
+
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+  ext__zicond__decoder u_ext__zicond__decoder
+    ( .funct3         ( funct3         )
+    , .funct7         ( funct7         )
+    , .opcode         ( opcode         )
+    , .zicond_control ( zicond_control )
     );
 `endif
 

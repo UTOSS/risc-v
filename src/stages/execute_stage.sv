@@ -53,6 +53,10 @@ module execute_stage
   logic  zbb_zero_flag, zbkb_zero_flag, zbkx_zero_flag;
 `endif
 
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+  data_t zicond_result;
+`endif
+
 
   // ALU computation
 
@@ -123,10 +127,23 @@ module execute_stage
     );
 `endif
 
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+  ext__zicond__logic u_ext__zicond__logic
+    ( .a              ( alu_input_a             )
+    , .b              ( alu_input_b             )
+    , .zicond_control ( id_to_ex.zicond_control )
+    , .out            ( zicond_result           )
+    );
+`endif
+
   assign final_result =
 `ifdef UTOSS_RISCV__ENABLE_M_EXT
     id_to_ex.is_mul ? mul_result :
     id_to_ex.is_div ? div_result :
+`endif
+
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+    id_to_ex.zicond_control != ext__zicond__types::ZICOND_CTRL__NONE ? zicond_result :
 `endif
     alu_result;
 

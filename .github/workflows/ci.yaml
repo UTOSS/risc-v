@@ -182,6 +182,7 @@ jobs:
           - RV32I
           - RV32IZbb_Zbkb
           - RV32IZicsr
+          - RV32IZicond
 
     steps:
       - name: Checkout code

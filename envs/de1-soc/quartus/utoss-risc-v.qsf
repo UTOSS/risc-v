@@ -356,6 +356,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../src/ext/zicsr/csr_plugin
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../src/ext/zicsr/csr_wb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../src/ext/zicsr/csr_plugin_basic.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../src/ext/zicsr/csr_hw_request_if.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../src/ext/zicond/types.svh
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../src/ext/zicond/decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../src/ext/zicond/logic.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../src/priv/ecall_processor.sv
 
 set_global_assignment -name SDC_FILE "utoss-risc-v.sdc"

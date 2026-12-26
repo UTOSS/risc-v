@@ -7,6 +7,9 @@
 `ifdef UTOSS_RISCV__ENABLE_M_EXT
 `include "src/ext/m/types.svh"
 `endif
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+`include "src/ext/zicond/types.svh"
+`endif
 
 typedef struct packed {
   alu_src_a_t   alu_src_a;
@@ -40,6 +43,9 @@ typedef struct packed {
   ext__m__types::m_mul_control_t mul_control;
   logic         is_div;
   ext__m__types::m_div_control_t div_control;
+`endif
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+  ext__zicond__types::zicond_control_t zicond_control;
 `endif
 } id_to_ex_t;
 

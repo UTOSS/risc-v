@@ -43,6 +43,9 @@ module decode_stage
 `ifdef UTOSS_RISCV__ENABLE_B_EXT
   ext__b__types::b_alu_control_t b_alu_control; //NEW
 `endif
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+  ext__zicond__types::zicond_control_t zicond_control;
+`endif
 
 
   opcode_t opcode;
@@ -99,6 +102,9 @@ module decode_stage
 `endif
 `ifdef UTOSS_RISCV__ENABLE_B_EXT
     , .b_alu_control   ( b_alu_control    )
+`endif
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+    , .zicond_control  ( zicond_control   )
 `endif
 `ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
     , .is_ecall        ( id_to_ex.is_ecall )
@@ -179,6 +185,9 @@ module decode_stage
 `endif
 `ifdef UTOSS_RISCV__ENABLE_B_EXT
   assign id_to_ex.b_alu_control  = b_alu_control;
+`endif
+`ifdef UTOSS_RISCV__ENABLE_ZICOND_EXT
+  assign id_to_ex.zicond_control = zicond_control;
 `endif
 `ifdef UTOSS_RISCV__ENABLE_ZICSR_EXT
   assign id_to_ex.csr_request    = csr_request;

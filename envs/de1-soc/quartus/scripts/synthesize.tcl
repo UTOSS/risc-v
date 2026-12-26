@@ -32,6 +32,10 @@ if {[string first "Zicsr" $utoss_riscv_config] >= 0} {
 	lappend macro_list UTOSS_RISCV__ENABLE_ZICSR_EXT
 }
 
+if {[string first "Zicond" $utoss_riscv_config] >= 0} {
+	lappend macro_list UTOSS_RISCV__ENABLE_ZICOND_EXT
+}
+
 if {[string first "M" $utoss_riscv_config] >= 0} {
 	lappend macro_list UTOSS_RISCV__ENABLE_M_EXT
 }
