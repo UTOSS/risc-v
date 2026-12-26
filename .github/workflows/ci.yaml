@@ -353,7 +353,7 @@ jobs:
         run: cd envs/de1-soc/quartus && make synthesize UTOSS_RISCV_CONFIG=${{ matrix.config }} PNR_SEED=${{ matrix.seed }}
 
       - name: Gather metrics
-        run: cd envs/de1-soc/quartus && make pretty-metrics
+        run: cd envs/de1-soc/quartus && make pretty-metrics UTOSS_RISCV_CONFIG=${{ matrix.config }} PNR_SEED=${{ matrix.seed }}
 
       - name: Draw placement figures
         id: images
@@ -394,6 +394,7 @@ jobs:
             envs/de1-soc/quartus/output_files/utoss-risc-v.fit.summary
             envs/de1-soc/quartus/metrics/fitter_utilization.csv
             envs/de1-soc/quartus/metrics/fitter_utilization.pretty.txt
+            envs/de1-soc/quartus/metrics/metrics.json
           retention-days: 1
 
   de1-soc-reports:
@@ -520,7 +521,7 @@ jobs:
         run: cd envs/ecp5/trellis && make synthesize UTOSS_RISCV_CONFIG=${{ matrix.config }} PNR_SEED=${{ matrix.seed }}
 
       - name: Gather metrics
-        run: cd envs/ecp5/trellis && make pretty-metrics
+        run: cd envs/ecp5/trellis && make pretty-metrics UTOSS_RISCV_CONFIG=${{ matrix.config }} PNR_SEED=${{ matrix.seed }}
 
       - name: Draw placement figures
         id: images
@@ -561,6 +562,7 @@ jobs:
             envs/ecp5/trellis/metrics/pnr_utilization.csv
             envs/ecp5/trellis/metrics/pnr_utilization.pretty.txt
             envs/ecp5/trellis/metrics/timing_summary.txt
+            envs/ecp5/trellis/metrics/metrics.json
           retention-days: 1
 
   ecp5-reports:
@@ -698,12 +700,14 @@ jobs:
             envs/hardening/out/stats.json
             envs/hardening/metrics/synthesis_utilization.csv
             envs/hardening/metrics/synthesis_utilization.pretty.txt
+            envs/hardening/metrics/synth_metrics.json
             envs/hardening/metrics/gate_breakdown.txt
             envs/hardening/metrics/stat_summary.txt
             envs/hardening/metrics/pnr_utilization.csv
             envs/hardening/metrics/pnr_utilization.pretty.txt
             envs/hardening/metrics/pnr_gate_breakdown.txt
             envs/hardening/metrics/pnr_timing.txt
+            envs/hardening/metrics/metrics.json
             envs/hardening/out/pnr/*.rpt
             envs/hardening/out/pnr/summary.json
             envs/hardening/out/pnr/pnr.log
@@ -865,8 +869,10 @@ jobs:
         run: |
           mkdir -p benchmark-reports
           cp "benchmarks/coremark/out/${{ matrix.config }}/coremark_metrics.txt" benchmark-reports/coremark_metrics.txt
+          cp "benchmarks/coremark/out/${{ matrix.config }}/metrics.json" benchmark-reports/coremark_metrics.json
           cp "benchmarks/embench/out/${{ matrix.config }}/embench_metrics.txt" benchmark-reports/embench_metrics.txt
           cp "benchmarks/embench/out/${{ matrix.config }}/results.json" benchmark-reports/embench_results.json
+          cp "benchmarks/embench/out/${{ matrix.config }}/metrics.json" benchmark-reports/embench_metrics.json
 
       - name: Upload benchmark reports
         uses: actions/upload-artifact@v4
@@ -874,8 +880,10 @@ jobs:
           name: benchmark-reports-${{ matrix.config }}
           path: |
             benchmark-reports/coremark_metrics.txt
+            benchmark-reports/coremark_metrics.json
             benchmark-reports/embench_metrics.txt
             benchmark-reports/embench_results.json
+            benchmark-reports/embench_metrics.json
           retention-days: 7
 
   benchmarks-metrics-diff:

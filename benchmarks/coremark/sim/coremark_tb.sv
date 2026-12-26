@@ -159,7 +159,9 @@ module coremark_tb
     string           vcd_path;
     string           isa_cfg;
     string           report_path;
+    string           json_path;
     int              report_fd;
+    int              json_fd;
     longint unsigned max_cycles;
     int              iterations;
     real             cpi;
@@ -248,6 +250,36 @@ module coremark_tb
       $fwrite(report_fd, "Total Sim Cycles       : %0d\n", total_cycles);
       $fwrite(report_fd, "Total Sim Instret      : %0d\n", total_instret);
       $fclose(report_fd);
+    end
+
+    if ($value$plusargs("JSON_PATH=%s", json_path)) begin
+      json_fd = $fopen(json_path, "w");
+      if (json_fd == 0) begin
+        $fatal(1, "ERROR: Failed to open JSON metrics file %s", json_path);
+      end
+      $fwrite(json_fd, "{\n");
+      $fwrite(json_fd, "  \"schema_version\": 1,\n");
+      $fwrite(json_fd, "  \"flow\": \"coremark\",\n");
+      $fwrite(json_fd, "  \"config\": {\n");
+      $fwrite(json_fd, "    \"isa\": \"%s\",\n", isa_cfg);
+      $fwrite(json_fd, "    \"iterations\": %0d\n", iterations);
+      $fwrite(json_fd, "  },\n");
+      $fwrite(json_fd, "  \"metrics\": {\n");
+      $fwrite(json_fd, "    \"cpi\": %0.6f,\n", cpi);
+      $fwrite(json_fd, "    \"ipc\": %0.6f,\n", ipc);
+      $fwrite(json_fd, "    \"coremark_per_mhz\": %0.6f,\n", cm_per_mhz);
+      $fwrite(json_fd, "    \"cycles\": %0d,\n", bench_cycles);
+      $fwrite(json_fd, "    \"instret\": %0d,\n", bench_instret);
+      $fwrite(json_fd, "    \"stall_cycles\": %0d,\n", bench_stall_cycles);
+      $fwrite(json_fd, "    \"flush_cycles\": %0d,\n", bench_flush_cycles);
+      $fwrite(json_fd, "    \"stall_pct\": %0.4f,\n", stall_pct);
+      $fwrite(json_fd, "    \"flush_pct\": %0.4f,\n", flush_pct);
+      $fwrite(json_fd, "    \"total_cycles\": %0d,\n", total_cycles);
+      $fwrite(json_fd, "    \"total_instret\": %0d,\n", total_instret);
+      $fwrite(json_fd, "    \"exit_code\": %0d\n", sim_exit_code);
+      $fwrite(json_fd, "  }\n");
+      $fwrite(json_fd, "}\n");
+      $fclose(json_fd);
     end
 
     if (sim_exit_code != 0) begin

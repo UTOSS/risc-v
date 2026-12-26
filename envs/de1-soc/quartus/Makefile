@@ -21,14 +21,24 @@ refresh_ram:
 $(METRICS_DIR)/fitter_utilization.csv: $(SCRIPTS_DIR)/panel_to_csv.tcl output_files/$(QUARTUS_PROJECT_NAME).fit.summary
 	$(QUARTUS_SHELL) -t $< "Fitter||Resource Section||Fitter Resource Utilization by Entity" $@
 
+$(METRICS_DIR)/metrics.json: $(SCRIPTS_DIR)/parse_metrics.py $(METRICS_DIR)/fitter_utilization.csv output_files/$(QUARTUS_PROJECT_NAME).fit.summary output_files/$(QUARTUS_PROJECT_NAME).sta.summary
+	$(PYTHON) $(SCRIPTS_DIR)/parse_metrics.py \
+		--fit-summary output_files/$(QUARTUS_PROJECT_NAME).fit.summary \
+		--sta-summary output_files/$(QUARTUS_PROJECT_NAME).sta.summary \
+		--fitter-csv $(METRICS_DIR)/fitter_utilization.csv \
+		--sdc $(QUARTUS_PROJECT_NAME).sdc \
+		--metrics-json $@ \
+		--isa $(UTOSS_RISCV_CONFIG) \
+		--seed $(PNR_SEED)
+
 %.pretty.txt: %.csv
 	column -s, -t $< > $@
 
 list_panels:
 	$(QUARTUS_SHELL) -t $(SCRIPTS_DIR)/list_panels.tcl
 
-metrics: $(METRICS_DIR)/fitter_utilization.csv
-pretty-metrics: $(METRICS_DIR)/fitter_utilization.pretty.txt
+metrics: $(METRICS_DIR)/fitter_utilization.csv $(METRICS_DIR)/metrics.json
+pretty-metrics: metrics $(METRICS_DIR)/fitter_utilization.pretty.txt
 
 # placement figures are checked in (one directory per config) and verified by `make test_images`
 IMAGES_DIR    ?= images/$(UTOSS_RISCV_CONFIG)

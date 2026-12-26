@@ -9,8 +9,12 @@ Parse Yosys ECP5 synthesis statistics and nextpnr-ecp5 PnR reports into:
 import argparse
 import json
 import os
+from pathlib import Path
 import sys
 from collections import defaultdict
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts" / "metrics"))
+from unified_metrics import build_metrics_payload, write_metrics_json
 
 
 def parse_args():
@@ -23,6 +27,18 @@ def parse_args():
     p.add_argument("--pretty", required=True, help="Output per-hierarchy utilization table")
     p.add_argument("--summary", required=True, help="Output device utilization summary")
     p.add_argument("--timing", required=True, help="Output timing/Fmax summary")
+    p.add_argument("--metrics-json", default=None, help="Optional unified metrics JSON output")
+    p.add_argument(
+        "--isa",
+        default=os.environ.get("UTOSS_RISCV_CONFIG", "RV32I"),
+        help="ISA config label recorded in unified metrics JSON",
+    )
+    p.add_argument(
+        "--seed",
+        type=int,
+        default=int(os.environ.get("PNR_SEED", "1") or "1"),
+        help="PnR seed recorded in unified metrics JSON",
+    )
     return p.parse_args()
 
 
@@ -262,6 +278,114 @@ def main():
     t.append("=" * 68)
     timing_txt = "\n".join(t) + "\n"
     write_text(args.timing, timing_txt)
+
+    if args.metrics_json:
+        lut4_used, lut4_avail = u("TRELLIS_COMB")
+        ff_used, ff_avail = u("TRELLIS_FF")
+        bram_used, bram_avail = u("DP16KD")
+        dsp_mult_used, dsp_mult_avail = u("MULT18X18D")
+        dsp_alu_used, dsp_alu_avail = u("ALU54B")
+        io_used, io_avail = u("TRELLIS_IO")
+
+        clocks_detail = {}
+        primary_clk = None
+        primary_info = None
+        for clk_name in sorted(fmax_map):
+            info = fmax_map[clk_name]
+            achieved = float(info.get("achieved", 0.0))
+            constraint = float(info.get("constraint", 0.0))
+            min_p = 1000.0 / achieved if achieved > 0 else None
+            tgt_p = 1000.0 / constraint if constraint > 0 else None
+            slk = (tgt_p - min_p) if (min_p is not None and tgt_p is not None) else None
+            passed = achieved >= constraint if constraint > 0 else True
+            cdict = {
+                "achieved_mhz": round(achieved, 4),
+                "constraint_mhz": round(constraint, 4),
+                "min_period_ns": round(min_p, 4) if min_p is not None else None,
+                "target_period_ns": round(tgt_p, 4) if tgt_p is not None else None,
+                "setup_wns_ns": round(slk, 4) if slk is not None else None,
+                "pass": passed,
+            }
+            clocks_detail[clk_name] = cdict
+            if primary_info is None or (
+                slk is not None
+                and (primary_info["setup_wns_ns"] is None or slk < primary_info["setup_wns_ns"])
+            ):
+                primary_clk = clk_name
+                primary_info = cdict
+
+        metrics = {
+            "lut4": lut4_used,
+            "lut4_avail": lut4_avail,
+            "ff": ff_used,
+            "ff_avail": ff_avail,
+            "bram": bram_used,
+            "bram_avail": bram_avail,
+            "dsp": dsp_mult_used + dsp_alu_used,
+            "dsp_avail": dsp_mult_avail + dsp_alu_avail,
+            "io": io_used,
+            "io_avail": io_avail,
+            "total_cells": hier["top"]["total"],
+            "primary_clock": primary_clk,
+            "clock_period_ns": primary_info["target_period_ns"] if primary_info else None,
+            "min_period_ns": primary_info["min_period_ns"] if primary_info else None,
+            "fmax_mhz": primary_info["achieved_mhz"] if primary_info else None,
+            "setup_wns_ns": primary_info["setup_wns_ns"] if primary_info else None,
+            "timing_pass": all(c["pass"] for c in clocks_detail.values()) if clocks_detail else True,
+        }
+
+        crit_detail = None
+        if crit_paths:
+            cp = crit_paths[0]
+            hops = cp.get("path", [])
+            l_ns = sum(float(h.get("delay", 0.0)) for h in hops if h.get("type") != "routing")
+            r_ns = sum(float(h.get("delay", 0.0)) for h in hops if h.get("type") == "routing")
+            tot_ns = l_ns + r_ns
+            metrics["crit_path_logic_ns"] = round(l_ns, 4)
+            metrics["crit_path_routing_ns"] = round(r_ns, 4)
+            metrics["crit_path_total_ns"] = round(tot_ns, 4)
+            crit_detail = {
+                "from": hops[0]["from"]["cell"] if hops else None,
+                "to": hops[-1]["to"]["cell"] if hops else None,
+                "segments": len(hops),
+                "logic_ns": round(l_ns, 4),
+                "routing_ns": round(r_ns, 4),
+                "total_ns": round(tot_ns, 4),
+            }
+
+        hier_map = {
+            node: {
+                "lut4": b["lut4"],
+                "ff": b["ff"],
+                "bram": b["bram"],
+                "dsp": b["dsp"],
+                "io": b["io"],
+                "other": b["other"],
+                "total_cells": b["total"],
+            }
+            for node, b in rows
+        }
+        util_detail = {key: {"used": u(key)[0], "available": u(key)[1]} for _, key in summary_rows}
+        synth_prims = {
+            ctype: (int(cnt.get("count", 0)) if isinstance(cnt, dict) else int(cnt))
+            for ctype, cnt in sorted(design_cells.items())
+        }
+        details = {
+            "clocks": clocks_detail,
+            "utilization": util_detail,
+            "synth_primitives": synth_prims,
+        }
+        if crit_detail:
+            details["critical_path"] = crit_detail
+
+        payload = build_metrics_payload(
+            flow="ecp5",
+            config={"isa": args.isa, "device": args.device, "seed": args.seed},
+            metrics=metrics,
+            hierarchy=hier_map,
+            details=details,
+        )
+        write_metrics_json(args.metrics_json, payload)
 
     print(summary_txt)
     print(pretty_txt)
