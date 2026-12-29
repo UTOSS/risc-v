@@ -17,6 +17,17 @@
       </action>
     </item>
     <separator />
+    <item label="KLayout: SRAM macro GDS">
+      <action name="Execute">
+        <command>klayout /opt/pdks/nangate45/sram/sram_1rw1r_32_128_8_freepdk45.gds</command>
+      </action>
+    </item>
+    <item label="KLayout: empty">
+      <action name="Execute">
+        <command>klayout</command>
+      </action>
+    </item>
+    <separator />
     <item label="Quartus: DE1-SoC project (Tools &gt; Chip Planner)">
       <action name="Execute">
         <command>@WORKSPACE@/.devcontainer/scripts/quartus-gui.sh</command>

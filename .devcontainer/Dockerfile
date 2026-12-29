@@ -212,11 +212,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends optipng && \
 ARG WAVEDROM_VERSION=2.0.3.post3
 RUN python3 -m pip install --no-cache-dir wavedrom==${WAVEDROM_VERSION}
 
-# browser-accessible desktop (noVNC) for the OpenROAD GUI; started by
-# .devcontainer/scripts/start-desktop.sh, right-click the desktop to open the GUI
+# browser-accessible desktop (noVNC) for the OpenROAD GUI and KLayout; started by
+# .devcontainer/scripts/start-desktop.sh, right-click the desktop to open them
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb x11vnc openbox novnc websockify xterm x11-utils x11-xserver-utils fonts-dejavu-core && \
     rm -rf /var/lib/apt/lists/*
+
+# install KLayout from upstream Ubuntu 22.04 .deb (Ubuntu's apt klayout 0.26.2 segfaults against Ruby 3.0)
+ARG KLAYOUT_VERSION=0.30.14
+ARG KLAYOUT_DEB_NAME=klayout_${KLAYOUT_VERSION}-1_amd64.deb
+ARG KLAYOUT_DEB_URL=https://www.klayout.org/downloads/Ubuntu-22/${KLAYOUT_DEB_NAME}
+ARG KLAYOUT_DEB_HASH="ad7bf9f73ad988e783a3db5be19fb22bdcfb5fb7a4aa236f352fb7960d3ca312  ${KLAYOUT_DEB_NAME}"
+RUN cd /tmp && \
+    wget ${KLAYOUT_DEB_URL} && \
+    echo "${KLAYOUT_DEB_HASH}" | sha256sum -c && \
+    apt-get update && apt-get install -y --no-install-recommends ./${KLAYOUT_DEB_NAME} && \
+    rm ${KLAYOUT_DEB_NAME} && rm -rf /var/lib/apt/lists/* && \
+    klayout -v
 
 # install draw.io desktop (run headless via xvfb) for diagram SVG export
 # (hash matches Files-SHA256-Hashes.txt published with the release; the .deb does not declare
@@ -237,6 +249,34 @@ RUN cd /tmp && \
     xauth && \
     rm ${DRAWIO_DEB_NAME} && \
     rm -rf /var/lib/apt/lists/*
+
+# install OpenRAM and pre-generate the Nangate45/FreePDK45 unified dual-port (1rw1r) SRAM macro
+ARG OPENRAM_COMMIT=2f7b3866418ac1ce17ad959207a1489033d8c577
+ARG OPENRAM_TAR_NAME=${OPENRAM_COMMIT}.tar.gz
+ARG OPENRAM_TAR_URL=https://github.com/VLSIDA/OpenRAM/archive/${OPENRAM_TAR_NAME}
+ARG OPENRAM_TAR_HASH="c0c8529f8cad9c920a2f1c8d7194eed8560e0072d9d75b50ffc574080658520f  ${OPENRAM_TAR_NAME}"
+RUN cd /tmp && \
+    wget ${OPENRAM_TAR_URL} && \
+    echo "${OPENRAM_TAR_HASH}" | sha256sum -c && \
+    tar -xzf ${OPENRAM_TAR_NAME} && \
+    mv OpenRAM-${OPENRAM_COMMIT} /opt/openram && \
+    rm ${OPENRAM_TAR_NAME} && \
+    python3 -m pip install --no-cache-dir numpy scipy scikit-learn
+ENV OPENRAM_HOME=/opt/openram/compiler
+ENV OPENRAM_TECH=/opt/openram/technology
+
+COPY envs/hardening/platform/nangate45/sram_1rw1r_32_128_8_freepdk45.py /tmp/sram_1rw1r_32_128_8_freepdk45.py
+RUN mkdir -p /opt/pdks/nangate45/sram && \
+    PYTHONPATH=${OPENRAM_HOME} python3 /opt/openram/sram_compiler.py /tmp/sram_1rw1r_32_128_8_freepdk45.py && \
+    find /opt/pdks/nangate45/sram -maxdepth 1 -type f \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45.lef' \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45_TT_1p1V_25C.lib' \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45.v' \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45.gds' \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45.sp' \
+      -delete && \
+    find /opt/pdks/nangate45/sram -type f -exec chmod 644 {} + && \
+    rm /tmp/sram_1rw1r_32_128_8_freepdk45.py
 
 USER dev
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]

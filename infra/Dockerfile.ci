@@ -199,3 +199,31 @@ RUN cd /tmp && \
     rm ${DRAWIO_DEB_NAME} && \
     rm -rf /var/lib/apt/lists/*
 
+# install OpenRAM and pre-generate the Nangate45/FreePDK45 unified dual-port (1rw1r) SRAM macro
+ARG OPENRAM_COMMIT=2f7b3866418ac1ce17ad959207a1489033d8c577
+ARG OPENRAM_TAR_NAME=${OPENRAM_COMMIT}.tar.gz
+ARG OPENRAM_TAR_URL=https://github.com/VLSIDA/OpenRAM/archive/${OPENRAM_TAR_NAME}
+ARG OPENRAM_TAR_HASH="c0c8529f8cad9c920a2f1c8d7194eed8560e0072d9d75b50ffc574080658520f  ${OPENRAM_TAR_NAME}"
+RUN cd /tmp && \
+    wget ${OPENRAM_TAR_URL} && \
+    echo "${OPENRAM_TAR_HASH}" | sha256sum -c && \
+    tar -xzf ${OPENRAM_TAR_NAME} && \
+    mv OpenRAM-${OPENRAM_COMMIT} /opt/openram && \
+    rm ${OPENRAM_TAR_NAME} && \
+    python3 -m pip install --no-cache-dir numpy scipy scikit-learn
+ENV OPENRAM_HOME=/opt/openram/compiler
+ENV OPENRAM_TECH=/opt/openram/technology
+
+COPY envs/hardening/platform/nangate45/sram_1rw1r_32_128_8_freepdk45.py /tmp/sram_1rw1r_32_128_8_freepdk45.py
+RUN mkdir -p /opt/pdks/nangate45/sram && \
+    PYTHONPATH=${OPENRAM_HOME} python3 /opt/openram/sram_compiler.py /tmp/sram_1rw1r_32_128_8_freepdk45.py && \
+    find /opt/pdks/nangate45/sram -maxdepth 1 -type f \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45.lef' \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45_TT_1p1V_25C.lib' \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45.v' \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45.gds' \
+      ! -name 'sram_1rw1r_32_128_8_freepdk45.sp' \
+      -delete && \
+    chmod 644 /opt/pdks/nangate45/sram/* && \
+    rm /tmp/sram_1rw1r_32_128_8_freepdk45.py
+

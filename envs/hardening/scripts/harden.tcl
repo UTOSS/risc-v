@@ -21,6 +21,9 @@ set out_dir    [env_or OUT_DIR out]
 set pnr_dir    "$out_dir/pnr"
 set pdk_dir    [env_or PDK_DIR /opt/pdks/nangate45]
 set pdk_lib    [env_or PDK_LIB "$pdk_dir/NangateOpenCellLibrary_typical.lib"]
+set sram_name  [env_or SRAM_NAME sram_1rw1r_32_128_8_freepdk45]
+set sram_lef   [env_or SRAM_LEF "$pdk_dir/sram/$sram_name.lef"]
+set sram_lib   [env_or SRAM_LIB "$pdk_dir/sram/${sram_name}_TT_1p1V_25C.lib"]
 set sdc_file   [env_or SDC_FILE constraints/top.sdc]
 
 set core_utilization [env_or CORE_UTILIZATION 50]
@@ -42,7 +45,7 @@ set cts_root_buf CLKBUF_X3
 set tech_lef  [env_or TECH_LEF  "$pdk_dir/$::env(TECH_LEF_NAME)"]
 set cells_lef [env_or CELLS_LEF "$pdk_dir/$::env(SC_LEF_NAME)"]
 
-foreach f [list $pdk_lib $tech_lef $cells_lef $sdc_file "$out_dir/top_pnr.v"] {
+foreach f [list $pdk_lib $tech_lef $cells_lef $sram_lef $sram_lib $sdc_file "$out_dir/top_pnr.v"] {
   if {![file exists $f]} {
     error "required input does not exist: $f"
   }
@@ -61,7 +64,9 @@ proc log_stage {name} {
 log_stage "load design"
 read_lef     $tech_lef
 read_lef     $cells_lef
+read_lef     $sram_lef
 read_liberty $pdk_lib
+read_liberty $sram_lib
 read_verilog "$out_dir/top_pnr.v"
 link_design  top
 read_sdc     $sdc_file
@@ -70,15 +75,41 @@ source "$platform_dir/setRC.tcl"
 set_dont_use $::env(DONT_USE_CELLS)
 
 # ---------------------------------------------------------------------------
-# Floorplan, I/O pins, tapcells, power grid
+# Floorplan, macro placement, I/O pins, tapcells, power grid
 # ---------------------------------------------------------------------------
 log_stage "floorplan"
 initialize_floorplan -utilization $core_utilization -aspect_ratio 1.0 -core_space 2.0 \
   -site $::env(PLACE_SITE)
 source "$platform_dir/make_tracks.tcl"
+
+# place SRAM macros deterministically with a routing channel on all four edges (OpenRAM places
+# signal pins on all four sides), then cut rows, place I/O pins, insert tapcells, and build the
+# power grid
+log_stage "macro placement"
+set block [ord::get_db_block]
+set dbu   [$block getDefUnits]
+set core  [$block getCoreArea]
+set cx0   [expr {[$core xMin] / double($dbu)}]
+set cy1   [expr {[$core yMax] / double($dbu)}]
+set macro_margin 10.0
+foreach inst [$block getInsts] {
+  set master [$inst getMaster]
+  if {[$master getType] eq "BLOCK"} {
+    set mh [expr {[$master getHeight] / double($dbu)}]
+    # snap to Nangate45 site grid (0.19 um x 1.4 um)
+    set mx [expr {round(($cx0 + $macro_margin) / 0.19) * 0.19}]
+    set my [expr {floor(($cy1 - $macro_margin - $mh) / 1.4) * 1.4}]
+    place_macro -macro_name [$inst getName] -location [list $mx $my] -orientation R0
+  }
+}
+cut_rows -halo_width_x 2.0 -halo_width_y 2.0
+
 place_pins -hor_layers $::env(IO_PLACER_H) -ver_layers $::env(IO_PLACER_V)
 source "$platform_dir/tapcell.tcl"
 source "$platform_dir/global_connect.tcl"
+# OpenRAM FreePDK45 macros name their supply pins lowercase vdd/gnd
+add_global_connection -net {VDD} -inst_pattern {.*} -pin_pattern {^vdd$} -power
+add_global_connection -net {VSS} -inst_pattern {.*} -pin_pattern {^gnd$} -ground
 global_connect
 source "$platform_dir/grid_strategy-M1-M4-M7.tcl"
 pdngen
@@ -204,9 +235,51 @@ set clk_period [sta::time_sta_ui [[sta::find_clock clk] period]]
 set setup_wns  [worst_slack -max]
 set hold_wns   [worst_slack -min]
 
+# Exact minimum clock period accounting for both full-cycle (rise->rise) and half-cycle
+# (fall->rise / rise->fall, e.g. OpenRAM falling-edge outputs) setup paths.
+#
+# OpenSTA's built-in `report_clock_min_period` (MinPeriodEndVisitor in OpenSTA search/Sta.cc)
+# only checks same-edge paths (rise->rise, fall->fall), which would silently skip OpenRAM's
+# falling-edge read outputs and report an inflated Fmax. And a single `T - setup_wns` misses
+# that half-cycle slack scales 2x when shrinking period T (assuming 50% duty cycle):
+#
+#                0 ns (rise)         T/2 (fall)           T (rise)
+#                  |                   |                    |
+#                  +-------------------+                    +------
+#   clk        ____|                   |____________________|
+#   addr0 (in) ====[ ADDR latched @0   ]====================[ NEXT
+#   dout0 (fr) ====[ precharge / eval  ][=== delay ===][s_fr]       T_min/2 = T/2 - s_fr
+#                                       ^ sense amp         ^ DFF   => T_min = T - 2*s_fr
+#   core  (rr) ====[========== comb delay ========][ s_rr  ]        T_min   = T - s_rr
+#                  ^ launch DFF                             ^ capture DFF
+#
+# Query each edge-pair class separately and take the largest (most restrictive) T_min.
+# Note: timing path `slack` returns SI seconds, so convert with sta::time_sta_ui to ns.
+set min_period_ns [expr {$clk_period - $setup_wns}]
+set cand_periods {}
+set rr_paths [find_timing_paths -path_delay max -rise_from [get_clocks clk] -rise_to [get_clocks clk] -group_count 1]
+if {[llength $rr_paths] > 0} {
+  set s [sta::time_sta_ui [[lindex $rr_paths 0] slack]]
+  lappend cand_periods [expr {$clk_period - $s}]
+}
+set fr_paths [find_timing_paths -path_delay max -fall_from [get_clocks clk] -rise_to [get_clocks clk] -group_count 1]
+if {[llength $fr_paths] > 0} {
+  set s [sta::time_sta_ui [[lindex $fr_paths 0] slack]]
+  lappend cand_periods [expr {$clk_period - 2.0 * $s}]
+}
+set rf_paths [find_timing_paths -path_delay max -rise_from [get_clocks clk] -fall_to [get_clocks clk] -group_count 1]
+if {[llength $rf_paths] > 0} {
+  set s [sta::time_sta_ui [[lindex $rf_paths 0] slack]]
+  lappend cand_periods [expr {$clk_period - 2.0 * $s}]
+}
+if {[llength $cand_periods] > 0} {
+  set min_period_ns [lindex [lsort -real -decreasing $cand_periods] 0]
+}
+
 set fh [open "$pnr_dir/summary.json" w]
 puts $fh "{"
 puts $fh "  \"clock_period_ns\": $clk_period,"
+puts $fh "  \"min_period_ns\": $min_period_ns,"
 puts $fh "  \"setup_wns_ns\": $setup_wns,"
 puts $fh "  \"setup_tns_ns\": [total_negative_slack -max],"
 puts $fh "  \"hold_wns_ns\": $hold_wns,"

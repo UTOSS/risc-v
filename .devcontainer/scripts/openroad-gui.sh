@@ -14,6 +14,7 @@ WORKSPACE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HARDENING_DIR="$WORKSPACE/envs/hardening"
 ODB="$HARDENING_DIR/out/pnr/top.odb"
 PDK_LIB="${PDK_LIB:-/opt/pdks/nangate45/NangateOpenCellLibrary_typical.lib}"
+SRAM_LIB="${SRAM_LIB:-/opt/pdks/nangate45/sram/sram_1rw1r_32_128_8_freepdk45_TT_1p1V_25C.lib}"
 SDC="$HARDENING_DIR/constraints/top.sdc"
 
 export DISPLAY="${DISPLAY:-:1}"
@@ -35,6 +36,7 @@ script="$(mktemp --suffix=.tcl)"
 cat > "$script" <<EOF
 read_db $ODB
 read_liberty $PDK_LIB
+read_liberty $SRAM_LIB
 read_sdc $SDC
 set_propagated_clock [all_clocks]
 estimate_parasitics -global_routing

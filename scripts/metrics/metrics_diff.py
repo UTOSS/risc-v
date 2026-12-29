@@ -1181,6 +1181,7 @@ PNR_TIMING_DIRECTIONS: Dict[str, str] = {
     "Die area": "lower",
     "Core area": "lower",
     "Std cell area (logic + taps)": "lower",
+    "Macro area": "lower",
     "Core utilization": "neutral",
     "Internal": "lower",
     "Switching": "lower",

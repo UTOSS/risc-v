@@ -23,6 +23,14 @@ if {![file exists $pdk_lib]} {
 	error "PDK_LIB file does not exist: $pdk_lib"
 }
 
+if {![info exists ::env(SRAM_LIB)] || $::env(SRAM_LIB) eq ""} {
+	error "SRAM_LIB environment variable is not set."
+}
+set sram_lib $::env(SRAM_LIB)
+if {![file exists $sram_lib]} {
+	error "SRAM_LIB file does not exist: $sram_lib"
+}
+
 set out_dir "out"
 if {[info exists ::env(OUT_DIR)] && $::env(OUT_DIR) ne ""} {
 	set out_dir $::env(OUT_DIR)
@@ -80,13 +88,15 @@ foreach f $src_files {
 	}
 }
 
-# Synth environment files
+# Synth environment files (including OpenRAM SRAM macro blackbox declaration)
+lappend slang_cmd "sram_1rw1r_32_128_8_freepdk45_bb.sv"
 lappend slang_cmd "memory_map.sv"
 lappend slang_cmd "top.sv"
 
 puts "Running: $slang_cmd"
 eval $slang_cmd
 
+read_liberty -lib $sram_lib
 hierarchy -check -top top
 synth -top top -noabc
 dfflibmap -liberty $pdk_lib
@@ -94,8 +104,8 @@ abc -liberty $pdk_lib
 clean
 
 write_verilog -noattr "$out_dir/top_synth.v"
-tee -o "$out_dir/stats.json" stat -json -liberty $pdk_lib -hierarchy
-tee -o "$metrics_dir/stat_summary.txt" stat -liberty $pdk_lib -hierarchy
+tee -o "$out_dir/stats.json" stat -json -liberty $pdk_lib -liberty $sram_lib -hierarchy
+tee -o "$metrics_dir/stat_summary.txt" stat -liberty $pdk_lib -liberty $sram_lib -hierarchy
 tee -o "$metrics_dir/cmos_transistor_stat.txt" stat -tech cmos
 
 # ---------------------------------------------------------------------------

@@ -64,6 +64,8 @@ SEQ_MARKERS = ("DFF", "DLH", "DLL", "SDFF")
 POWER_LAYER_STYLE = {
     "metal1": ("#9DB4D3", "metal1 rails (follow cell rows)"),
     "metal4": ("#2E8B57", "metal4 stripes"),
+    "metal5": ("#D97706", "metal5 macro stripes"),
+    "metal6": ("#7C3AED", "metal6 macro stripes"),
     "metal7": ("#C2185B", "metal7 stripes"),
 }
 
@@ -196,6 +198,24 @@ def logic_cells(cells):
     return [c for c in cells if c["class"] == "CORE"]
 
 
+def macro_cells(cells):
+    return [c for c in cells if c["class"] == "BLOCK"]
+
+
+def draw_macros(ax, macros, facecolor="#D6E4F0", edgecolor="#1F3B5C", lw=1.0, zorder=2,
+                alpha=1.0, label_text=True, label_color="#111827", label_bbox=None,
+                label_zorder=None, label_fontsize=7):
+    for m in macros:
+        x0, y0, x1, y1 = m["box"]
+        ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, facecolor=facecolor,
+                               edgecolor=edgecolor, linewidth=lw, alpha=alpha, zorder=zorder))
+        if label_text:
+            text = label_text if isinstance(label_text, str) else m["master"]
+            ax.text((x0 + x1) / 2, (y0 + y1) / 2, text, ha="center", va="center",
+                    fontsize=label_fontsize, fontweight="bold", color=label_color, bbox=label_bbox,
+                    zorder=(label_zorder if label_zorder is not None else zorder + 0.5))
+
+
 # ---------------------------------------------------------------------------------------------
 # Figures
 # ---------------------------------------------------------------------------------------------
@@ -208,6 +228,15 @@ def fig_floorplan(stage_dir, out, config):
     fig, ax = new_figure(meta, config, "Floorplan",
                          "die, core, power grid, tap cells and I/O pins before placement")
     handles = draw_outlines(ax, meta)
+
+    macros = macro_cells(cells)
+    if macros:
+        draw_macros(ax, macros, facecolor="#DCE8F5", edgecolor="#2B4C7E", lw=1.0, zorder=2,
+                    label_bbox={"facecolor": "white", "edgecolor": "#2B4C7E", "alpha": 0.88,
+                                "boxstyle": "round,pad=0.25", "lw": 0.6},
+                    label_zorder=25)
+        handles.append(Patch(facecolor="#DCE8F5", edgecolor="#2B4C7E",
+                             label=f"SRAM macro ({len(macros)})"))
 
     by_layer = defaultdict(list)
     for p in power:
@@ -244,13 +273,20 @@ def fig_floorplan(stage_dir, out, config):
     side_legend(ax, handles, "Legend")
     cx0, cy0, cx1, cy1 = meta["core"]
     logic_area = sum(box_area(c["box"]) for c in logic_cells(cells))
-    side_note(fig, [
+    macro_area = sum(box_area(c["box"]) for c in macros)
+    placed_area = logic_area + macro_area
+    note = [
         f"core area      {(cx1 - cx0) * (cy1 - cy0):10.0f} µm²",
         f"logic to place {logic_area:10.0f} µm²",
-        f"target util.   {logic_area / ((cx1 - cx0) * (cy1 - cy0)) * 100:10.1f} %",
+    ]
+    if macros:
+        note.append(f"macro area     {macro_area:10.0f} µm²")
+    note += [
+        f"target util.   {placed_area / ((cx1 - cx0) * (cy1 - cy0)) * 100:10.1f} %",
         f"signal pins    {len(pins):10d}",
         f"supply pins    {len(supply):10d}  (VDD/VSS on metal7)",
-    ])
+    ]
+    side_note(fig, note)
     save(fig, out)
 
 
@@ -287,8 +323,13 @@ def fig_placement(stage_dir, out, config):
                          "share of each 5 µm bin covered by logic cells, after placement (before CTS)")
     handles = draw_outlines(ax, meta)
     logic = logic_cells(cells)
+    macros = macro_cells(cells)
     xs, ys, grid = density_grid(meta, [c["box"] for c in logic], bin_um)
     mesh = ax.pcolormesh(xs, ys, grid, cmap="viridis", vmin=0, vmax=100, zorder=1)
+    if macros:
+        draw_macros(ax, macros, facecolor="#D6E4F0", edgecolor="#1F3B5C", lw=1.0, zorder=5)
+        handles.append(Patch(facecolor="#D6E4F0", edgecolor="#1F3B5C",
+                             label=f"SRAM macro ({len(macros)})"))
     side_legend(ax, handles, "Legend")
 
     cax = fig.add_axes([0.66, 0.42, 0.25, 0.022])
@@ -317,6 +358,10 @@ def fig_clock_tree(stage_dir, out, config):
                          "clock nets from the clk pin through the CTS buffer levels to the flip-flops")
     handles = draw_outlines(ax, meta)
     add_boxes(ax, [c["box"] for c in logic_cells(cells)], "#EFEFEF", zorder=1)
+    macros = macro_cells(cells)
+    if macros:
+        draw_macros(ax, macros, facecolor="#E2ECF5", edgecolor="#7A93AC", lw=0.8, zorder=1.5,
+                    label_text=False)
 
     levels = sorted({int(e["level"]) for e in edges})
     max_level = max(levels) if levels else 0
@@ -364,7 +409,8 @@ def fig_modules(stage_dir, out, config):
     groups = OrderedDict((label, (color, [])) for _, label, color in MODULES)
     groups[INSERTED[0]] = (INSERTED[1], [])
     groups[UNASSIGNED[0]] = (UNASSIGNED[1], [])
-    for c in logic_cells(cells):
+    macros = macro_cells(cells)
+    for c in logic_cells(cells) + macros:
         if c["origin"] == "TIMING":
             groups[INSERTED[0]][1].append(c["box"])
             continue
@@ -383,6 +429,9 @@ def fig_modules(stage_dir, out, config):
         area = sum(box_area(b) for b in boxes)
         handles.append(Patch(color=color, label=f"{label}\n{len(boxes):6d} cells · "
                                                 f"{area:8.0f} µm² · {area / total * 100:4.1f} %"))
+    if macros:
+        draw_macros(ax, macros, facecolor="none", edgecolor="#1E293B", lw=0.45, zorder=25,
+                    label_text=True, label_color="white")
     side_legend(ax, handles, "Module · cells · area · share")
     save(fig, out)
 
@@ -414,7 +463,8 @@ def fig_modules_clean(stage_dir, out, config):
     draw_outlines(ax, meta, label=False)
 
     groups = OrderedDict((label, []) for label, _ in CLEAN_LEGEND_ITEMS)
-    for c in logic_cells(cells):
+    macros = macro_cells(cells)
+    for c in logic_cells(cells) + macros:
         groups[_classify_clean(c)].append(c["box"])
 
     color_map = dict(CLEAN_LEGEND_ITEMS)
@@ -426,6 +476,9 @@ def fig_modules_clean(stage_dir, out, config):
             continue
         add_boxes(ax, groups[label], color, zorder=z)
         z += 1
+    if macros:
+        draw_macros(ax, macros, facecolor="none", edgecolor="#1E293B", lw=0.45, zorder=25,
+                    label_text="SRAM", label_color="white", label_fontsize=12)
 
     save(fig, out)
 

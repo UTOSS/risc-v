@@ -21,3 +21,10 @@ the content below the marker, and bump the commit hash in the headers, in this R
 
 Settings that are **not** from ORFS (CTS buffers, utilization, placement density, hold margin, and so on)
 are flow choices made by this project and live in `scripts/harden.tcl` and the hardening `Makefile`.
+
+## OpenRAM SRAM macro
+
+`sram_1rw1r_32_128_8_freepdk45.py` is the [OpenRAM](https://github.com/VLSIDA/OpenRAM) configuration for the
+unified dual-port (`1rw1r`, 128 x 32-bit, byte-masked write) FreePDK45/Nangate45 SRAM macro used by
+`envs/hardening/memory_map.sv`. Both `.devcontainer/Dockerfile` and `infra/Dockerfile.ci` install OpenRAM
+and compile this macro into `/opt/pdks/nangate45/sram/` at image build time.
