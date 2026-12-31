@@ -78,15 +78,20 @@ def hierarchy_of(inst_name):
 
 
 def parse_power(path):
-    """Return (internal, switching, leakage, total) in W from the `Total` row of report_power."""
+    """Return {'total': (i, s, l, t), 'macro': (i, s, l, t) | None} in W from report_power."""
     if not os.path.isfile(path):
         return None
+    total = None
+    macro = None
     with open(path) as f:
         for line in f:
             if line.startswith("Total"):
-                vals = line.split()[1:5]
-                return tuple(float(v) for v in vals)
-    return None
+                total = tuple(float(v) for v in line.split()[1:5])
+            elif line.startswith("Macro"):
+                macro = tuple(float(v) for v in line.split()[1:5])
+    if total is None:
+        return None
+    return {"total": total, "macro": macro}
 
 
 def parse_skew(path):
@@ -301,13 +306,16 @@ def main():
          f"  (floorplan target {summary['core_utilization_target_pct']}%, placement density {summary['place_density']})",
          ]
     if power:
-        internal, switching, leakage, total = power
+        internal, switching, leakage, total = power["total"]
+        macro_pwr = power["macro"]
         t += ["",
               "-- Power (typical corner, 10% input activity) " + "-" * 22,
               f"Internal                         : {internal * 1e3:12.4f} mW",
               f"Switching                        : {switching * 1e3:12.4f} mW",
               f"Leakage                          : {leakage * 1e3:12.4f} mW",
               f"Total                            : {total * 1e3:12.4f} mW"]
+        if macro_pwr and macro_pwr[3] > 0:
+            t.append(f"SRAM power                       : {macro_pwr[3] * 1e3:12.4f} mW")
     t.append("=" * 68)
     timing_txt = "\n".join(t) + "\n"
     write_text(args.timing, timing_txt)
@@ -344,13 +352,15 @@ def main():
             "drv_max_fanout": int(drv["max fanout"]),
         }
         if power:
-            internal, switching, leakage, total = power
+            internal, switching, leakage, total = power["total"]
+            m_tot = power["macro"][3] if power["macro"] else 0.0
             metrics.update(
                 {
                     "power_internal_mw": round(internal * 1e3, 6),
                     "power_switching_mw": round(switching * 1e3, 6),
                     "power_leakage_mw": round(leakage * 1e3, 6),
                     "power_total_mw": round(total * 1e3, 6),
+                    "power_macro_total_mw": round(m_tot * 1e3, 6),
                 }
             )
         hier_map = {

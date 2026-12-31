@@ -1187,6 +1187,7 @@ PNR_TIMING_DIRECTIONS: Dict[str, str] = {
     "Switching": "lower",
     "Leakage": "lower",
     "Total": "lower",
+    "SRAM power": "lower",
 }
 
 

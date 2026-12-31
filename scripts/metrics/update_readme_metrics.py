@@ -203,6 +203,11 @@ def collect_from_artifacts_dir(artifacts_dir: Path) -> Dict[str, Any]:
                 "power_switching_mw": hm.get("power_switching_mw"),
                 "power_leakage_mw": hm.get("power_leakage_mw"),
                 "power_total_mw": hm.get("power_total_mw"),
+                **(
+                    {"power_macro_total_mw": hm["power_macro_total_mw"]}
+                    if hm.get("power_macro_total_mw") is not None
+                    else {}
+                ),
             }
 
         if flows.get("ecp5"):
