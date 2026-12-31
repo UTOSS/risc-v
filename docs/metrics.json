@@ -32,7 +32,8 @@
         "power_internal_mw": 3.664802,
         "power_switching_mw": 0.473186,
         "power_leakage_mw": 0.496102,
-        "power_total_mw": 4.634091
+        "power_total_mw": 4.634091,
+        "power_macro_total_mw": 2.12122
       },
       "ecp5": {
         "seeds": 10,
@@ -98,7 +99,8 @@
         "power_internal_mw": 3.686756,
         "power_switching_mw": 0.507741,
         "power_leakage_mw": 0.650464,
-        "power_total_mw": 4.84496
+        "power_total_mw": 4.84496,
+        "power_macro_total_mw": 2.12122
       },
       "ecp5": {
         "seeds": 10,
@@ -164,7 +166,8 @@
         "power_internal_mw": 3.976673,
         "power_switching_mw": 0.564336,
         "power_leakage_mw": 0.589626,
-        "power_total_mw": 5.130635
+        "power_total_mw": 5.130635,
+        "power_macro_total_mw": 2.12122
       },
       "ecp5": {
         "seeds": 10,
@@ -230,7 +233,8 @@
         "power_internal_mw": 3.668298,
         "power_switching_mw": 0.474562,
         "power_leakage_mw": 0.510775,
-        "power_total_mw": 4.653635
+        "power_total_mw": 4.653635,
+        "power_macro_total_mw": 2.12122
       },
       "ecp5": {
         "seeds": 10,
