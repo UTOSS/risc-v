@@ -145,6 +145,7 @@ class TestHardeningEmitters(unittest.TestCase):
             )
             (pnr_dir / "power.rpt").write_text(
                 "Group Internal Switching Leakage Total\n"
+                "Macro 2.1e-03 0.0e+00 1.0e-05 2.11e-03 28.1%\n"
                 "Total 5.0e-03 1.5e-03 1.0e-03 7.5e-03 100%\n",
                 encoding="utf-8",
             )
@@ -152,6 +153,7 @@ class TestHardeningEmitters(unittest.TestCase):
             (pnr_dir / "drv.rpt").write_text("max capacitance\n  net1 VIOLATED\n", encoding="utf-8")
 
             out_json = Path(tmp) / "metrics.json"
+            timing_txt = Path(tmp) / "timing.txt"
             subprocess.run(
                 [
                     sys.executable,
@@ -165,7 +167,7 @@ class TestHardeningEmitters(unittest.TestCase):
                     "--gates",
                     str(Path(tmp) / "gates.txt"),
                     "--timing",
-                    str(Path(tmp) / "timing.txt"),
+                    str(timing_txt),
                     "--metrics-json",
                     str(out_json),
                     "--isa",
@@ -179,6 +181,9 @@ class TestHardeningEmitters(unittest.TestCase):
             self.assertAlmostEqual(data["metrics"]["min_period_ns"], 4.5)
             self.assertAlmostEqual(data["metrics"]["fmax_mhz"], 1000.0 / 4.5, places=3)
             self.assertAlmostEqual(data["metrics"]["power_total_mw"], 7.5)
+            self.assertAlmostEqual(data["metrics"]["power_macro_total_mw"], 2.11)
+            timing_body = timing_txt.read_text(encoding="utf-8")
+            self.assertIn("SRAM power", timing_body)
             self.assertEqual(data["metrics"]["drv_max_capacitance"], 1)
             self.assertIn("top.core.alu", data["hierarchy"])
 

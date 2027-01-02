@@ -7,7 +7,12 @@ OUT_DIR     := out
 
 PDK_DIR   ?= /opt/pdks/nangate45
 PDK_LIB   ?= $(PDK_DIR)/NangateOpenCellLibrary_typical.lib
-SDC_FILE  ?= constraints/top.sdc
+SRAM_DIR  ?= $(PDK_DIR)/sram
+SRAM_NAME ?= sram_1rw1r_32_128_8_freepdk45
+SRAM_LEF     ?= $(SRAM_DIR)/$(SRAM_NAME).lef
+SRAM_LIB     ?= $(SRAM_DIR)/$(SRAM_NAME)_TT_1p1V_25C.lib
+SRAM_VERILOG ?= $(SRAM_DIR)/$(SRAM_NAME).v
+SDC_FILE     ?= constraints/top.sdc
 
 # place & route knobs (see scripts/harden.tcl); Nangate45 platform settings are in platform/nangate45/
 CLOCK_PERIOD       ?= 10
@@ -20,9 +25,15 @@ UTOSS_RISCV_CONFIG ?= RV32I
 MEM_SIZE    			 ?= 128
 BOOT_ADDR   			 ?= 0
 
-YOSYS    := yosys
-OPENROAD := openroad
-PYTHON   := python3
+YOSYS     := yosys
+OPENROAD  := openroad
+PYTHON    := python3
+VERILATOR := verilator
+
+SIM_DIR     := $(OUT_DIR)/sim
+SIM_BIN     := $(SIM_DIR)/top_sram_sim
+SIM_DEFINES  = $(shell $(MAKE) -s --no-print-directory -C $(BASE_DIR) print_verilator_defines UTOSS_RISCV_CONFIG=$(UTOSS_RISCV_CONFIG))
+SIM_SRCS     = $(addprefix $(BASE_DIR)/,$(filter-out %_bb.sv,$(shell $(MAKE) -s --no-print-directory -C $(BASE_DIR) print_srcs ENV=hardening))) $(SRAM_VERILOG)
 
 PNR_DIR := $(OUT_DIR)/pnr
 
@@ -35,8 +46,9 @@ DUMP_LAYOUT := QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR=$(abspath $(OUT_DIR)) \
 	$(OPENROAD) -gui -no_splash -no_settings $(SCRIPTS_DIR)/dump_layout.tcl
 OPTIPNG := optipng -quiet -o2 -strip all
 
-export UTOSS_RISCV_CONFIG MEM_SIZE BOOT_ADDR PDK_DIR PDK_LIB SDC_FILE OUT_DIR \
-	METRICS_DIR BASE_DIR CLOCK_PERIOD CORE_UTILIZATION PLACE_DENSITY PNR_DETAILED_ROUTE PNR_THREADS
+export UTOSS_RISCV_CONFIG MEM_SIZE BOOT_ADDR PDK_DIR PDK_LIB SRAM_DIR SRAM_NAME SRAM_LEF SRAM_LIB \
+	SDC_FILE OUT_DIR METRICS_DIR BASE_DIR CLOCK_PERIOD CORE_UTILIZATION PLACE_DENSITY \
+	PNR_DETAILED_ROUTE PNR_THREADS
 
 all: harden
 
@@ -95,6 +107,19 @@ test_harden_images:
 	fi
 	@echo "Layout images in $(IMAGES_DIR) are up to date."
 
+# simulate hardening top.sv + memory_map.sv against OpenRAM's behavioral SRAM Verilog model
+test_sram:
+	@mkdir -p $(SIM_DIR)
+	$(VERILATOR) -Wall --binary --trace --timing -sv -cc -O3 \
+		-Wno-BLKSEQ -Wno-TIMESCALEMOD -Wno-INITIALDLY -Wno-PROCASSINIT \
+		--timescale 1ns/1ps -DTESTBENCH $(SIM_DEFINES) \
+		-I$(BASE_DIR) \
+		--top-module top_tb \
+		--Mdir $(SIM_DIR)/obj_dir \
+		-o $(abspath $(SIM_BIN)) \
+		$(SIM_SRCS)
+	$(SIM_BIN)
+
 clean:
 	rm -rf $(OUT_DIR)
 	@mkdir -p $(OUT_DIR) && touch $(OUT_DIR)/.gitkeep
@@ -102,4 +127,4 @@ clean:
 		find $(METRICS_DIR) -mindepth 1 ! -name '.gitkeep' -delete; \
 	fi
 
-.PHONY: all harden_pre_pnr harden_pnr harden harden_images test_harden_images clean
+.PHONY: all harden_pre_pnr harden_pnr harden harden_images test_harden_images test_sram clean

@@ -26,6 +26,11 @@ def parse_args():
     )
     return parser.parse_args()
 
+def is_seq_cell(name):
+    upper = name.upper()
+    return any(x in upper for x in ("DFF", "DLH", "DLL", "SRAM"))
+
+
 def main():
     args = parse_args()
 
@@ -50,8 +55,8 @@ def main():
         cells = mod_info.get("num_cells_by_type", {})
         total_cells = sum(int(c.get("count", 0)) for c in cells.values())
         total_area = sum(float(c.get("area", 0.0)) for c in cells.values())
-        seq_cells = sum(int(c.get("count", 0)) for name, c in cells.items() if any(x in name for x in ("DFF", "DLH", "DLL")))
-        seq_area = sum(float(c.get("area", 0.0)) for name, c in cells.items() if any(x in name for x in ("DFF", "DLH", "DLL")))
+        seq_cells = sum(int(c.get("count", 0)) for name, c in cells.items() if is_seq_cell(name))
+        seq_area = sum(float(c.get("area", 0.0)) for name, c in cells.items() if is_seq_cell(name))
         comb_cells = total_cells - seq_cells
         comb_area = total_area - seq_area
 
@@ -105,23 +110,25 @@ def main():
         f.write(pretty_content)
 
     # Format Gate Breakdown
+    cell_col_w = max(16, *(len(n) for n in top_gate_counts)) if top_gate_counts else 16
+    table_w = cell_col_w + 52
     gate_lines = []
-    gate_lines.append("=" * 68)
-    gate_lines.append("                YOSYS GATE BREAKDOWN SUMMARY (Nangate45)")
-    gate_lines.append("=" * 68)
-    gate_lines.append(f"{'Cell Type':<16} | {'Count':>10} | {'Total Area (um^2)':>18} | {'% Area':>8}")
-    gate_lines.append("-" * 68)
+    gate_lines.append("=" * table_w)
+    gate_lines.append("YOSYS GATE BREAKDOWN SUMMARY (Nangate45)".center(table_w))
+    gate_lines.append("=" * table_w)
+    gate_lines.append(f"{'Cell Type':<{cell_col_w}} | {'Count':>10} | {'Total Area (um^2)':>18} | {'% Area':>8}")
+    gate_lines.append("-" * table_w)
 
     total_top_area = sum(top_gate_areas.values()) if top_gate_areas else 1.0
     sorted_gates = sorted(top_gate_counts.items(), key=lambda x: top_gate_areas.get(x[0], 0), reverse=True)
     for cell_name, count in sorted_gates:
         c_area = top_gate_areas.get(cell_name, 0.0)
         pct = (c_area / total_top_area) * 100.0 if total_top_area > 0 else 0.0
-        gate_lines.append(f"{cell_name:<16} | {count:10d} | {c_area:18.2f} | {pct:7.2f}%")
-    gate_lines.append("-" * 68)
+        gate_lines.append(f"{cell_name:<{cell_col_w}} | {count:10d} | {c_area:18.2f} | {pct:7.2f}%")
+    gate_lines.append("-" * table_w)
     total_top_cells = sum(top_gate_counts.values())
-    gate_lines.append(f"{'TOTAL':<16} | {total_top_cells:10d} | {total_top_area:18.2f} | 100.00%")
-    gate_lines.append("=" * 68)
+    gate_lines.append(f"{'TOTAL':<{cell_col_w}} | {total_top_cells:10d} | {total_top_area:18.2f} | 100.00%")
+    gate_lines.append("=" * table_w)
 
     gate_content = "\n".join(gate_lines) + "\n"
     os.makedirs(os.path.dirname(os.path.abspath(args.gates)), exist_ok=True)

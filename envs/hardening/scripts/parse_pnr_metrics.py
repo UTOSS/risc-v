@@ -22,9 +22,10 @@ from unified_metrics import build_metrics_payload, write_metrics_json
 
 SEQ_MARKERS = ("DFF", "DLH", "DLL", "SDFF")
 
-# LEF CLASS values of physical-only cells that OpenROAD drops into the layout
+# LEF CLASS values of physical-only cells and hard macros
 FILLER_CLASSES = {"CORE_SPACER"}
 WELLTAP_CLASSES = {"CORE_WELLTAP", "ENDCAP", "ENDCAP_PRE", "ENDCAP_POST"}
+MACRO_CLASSES = {"BLOCK"}
 
 # instance name prefixes OpenROAD uses for the cells it inserts; anything with origin TIMING not
 # matching these is lumped into "other repair"
@@ -77,15 +78,20 @@ def hierarchy_of(inst_name):
 
 
 def parse_power(path):
-    """Return (internal, switching, leakage, total) in W from the `Total` row of report_power."""
+    """Return {'total': (i, s, l, t), 'macro': (i, s, l, t) | None} in W from report_power."""
     if not os.path.isfile(path):
         return None
+    total = None
+    macro = None
     with open(path) as f:
         for line in f:
             if line.startswith("Total"):
-                vals = line.split()[1:5]
-                return tuple(float(v) for v in vals)
-    return None
+                total = tuple(float(v) for v in line.split()[1:5])
+            elif line.startswith("Macro"):
+                macro = tuple(float(v) for v in line.split()[1:5])
+    if total is None:
+        return None
+    return {"total": total, "macro": macro}
 
 
 def parse_skew(path):
@@ -142,8 +148,9 @@ def main():
         return {"cells": 0, "area": 0.0, "comb_cells": 0, "comb_area": 0.0, "seq_cells": 0, "seq_area": 0.0}
 
     hier = defaultdict(new_bucket)    # hierarchy path -> bucket (cumulative)
-    gates = defaultdict(lambda: [0, 0.0])  # master -> [count, area] (logic cells only)
+    gates = defaultdict(lambda: [0, 0.0])  # master -> [count, area] (logic cells + macros)
     inserted = defaultdict(lambda: [0, 0.0])  # category -> [count, area]
+    macro = [0, 0.0]
     filler = [0, 0.0]
     welltap = [0, 0.0]
 
@@ -159,6 +166,9 @@ def main():
             welltap[0] += 1
             welltap[1] += area
             continue
+        if klass in MACRO_CLASSES:
+            macro[0] += 1
+            macro[1] += area
 
         gates[master][0] += 1
         gates[master][1] += area
@@ -172,7 +182,7 @@ def main():
         else:
             nodes = ["top"] + ["top." + h for h in hierarchy_of(name)]
 
-        seq = is_seq(master)
+        seq = is_seq(master) or (klass in MACRO_CLASSES)
         for n in nodes:
             b = hier[n]
             b["cells"] += 1
@@ -221,16 +231,18 @@ def main():
     # Gate breakdown
     # ------------------------------------------------------------------
     total_logic_area = sum(a for _, a in gates.values()) or 1.0
-    g = ["=" * 68,
-         "            OPENROAD POST-PNR GATE BREAKDOWN (Nangate45)",
-         "=" * 68,
-         f"{'Cell Type':<16} | {'Count':>10} | {'Total Area (um^2)':>18} | {'% Area':>8}",
-         "-" * 68]
+    cell_col_w = max(16, *(len(m) for m in gates)) if gates else 16
+    table_w = cell_col_w + 52
+    g = ["=" * table_w,
+         "OPENROAD POST-PNR GATE BREAKDOWN (Nangate45)".center(table_w),
+         "=" * table_w,
+         f"{'Cell Type':<{cell_col_w}} | {'Count':>10} | {'Total Area (um^2)':>18} | {'% Area':>8}",
+         "-" * table_w]
     for master, (cnt, area) in sorted(gates.items(), key=lambda kv: (-kv[1][1], kv[0])):
-        g.append(f"{master:<16} | {cnt:10d} | {area:18.2f} | {area / total_logic_area * 100:7.2f}%")
-    g.append("-" * 68)
-    g.append(f"{'TOTAL (logic)':<16} | {sum(c for c, _ in gates.values()):10d} | {total_logic_area:18.2f} | 100.00%")
-    g.append("=" * 68)
+        g.append(f"{master:<{cell_col_w}} | {cnt:10d} | {area:18.2f} | {area / total_logic_area * 100:7.2f}%")
+    g.append("-" * table_w)
+    g.append(f"{'TOTAL (logic)':<{cell_col_w}} | {sum(c for c, _ in gates.values()):10d} | {total_logic_area:18.2f} | 100.00%")
+    g.append("=" * table_w)
     g.append("")
     g.append(f"{'Inserted by OpenROAD':<28} | {'Count':>10} | {'Area (um^2)':>18}")
     g.append("-" * 68)
@@ -248,7 +260,7 @@ def main():
     # ------------------------------------------------------------------
     period = summary["clock_period_ns"]
     setup_wns = summary["setup_wns_ns"]
-    min_period = period - setup_wns
+    min_period = summary.get("min_period_ns", period - setup_wns)
     fmax = 1000.0 / min_period if min_period > 0 else float("inf")
     core_area = summary["core_area_um2"]
     placed_area = total_logic_area + welltap[1]
@@ -285,17 +297,25 @@ def main():
          f"Die area                         : {summary['die_area_um2']:12.2f} um^2",
          f"Core area                        : {core_area:12.2f} um^2",
          f"Std cell area (logic + taps)     : {placed_area:12.2f} um^2",
+         *(
+             [f"Macro area                       : {macro[1]:12.2f} um^2"]
+             if macro[0] > 0
+             else []
+         ),
          f"Core utilization                 : {placed_area / core_area * 100:11.2f} %",
          f"  (floorplan target {summary['core_utilization_target_pct']}%, placement density {summary['place_density']})",
          ]
     if power:
-        internal, switching, leakage, total = power
+        internal, switching, leakage, total = power["total"]
+        macro_pwr = power["macro"]
         t += ["",
               "-- Power (typical corner, 10% input activity) " + "-" * 22,
               f"Internal                         : {internal * 1e3:12.4f} mW",
               f"Switching                        : {switching * 1e3:12.4f} mW",
               f"Leakage                          : {leakage * 1e3:12.4f} mW",
               f"Total                            : {total * 1e3:12.4f} mW"]
+        if macro_pwr and macro_pwr[3] > 0:
+            t.append(f"SRAM power                       : {macro_pwr[3] * 1e3:12.4f} mW")
     t.append("=" * 68)
     timing_txt = "\n".join(t) + "\n"
     write_text(args.timing, timing_txt)
@@ -305,6 +325,8 @@ def main():
         metrics = {
             "std_cell_area_um2": round(placed_area, 4),
             "logic_area_um2": round(sum(a for _, a in gates.values()), 4),
+            "macro_area_um2": round(macro[1], 4),
+            "macro_cells": macro[0],
             "tap_area_um2": round(welltap[1], 4),
             "filler_area_um2": round(filler[1], 4),
             "die_area_um2": round(float(summary["die_area_um2"]), 4),
@@ -330,13 +352,15 @@ def main():
             "drv_max_fanout": int(drv["max fanout"]),
         }
         if power:
-            internal, switching, leakage, total = power
+            internal, switching, leakage, total = power["total"]
+            m_tot = power["macro"][3] if power["macro"] else 0.0
             metrics.update(
                 {
                     "power_internal_mw": round(internal * 1e3, 6),
                     "power_switching_mw": round(switching * 1e3, 6),
                     "power_leakage_mw": round(leakage * 1e3, 6),
                     "power_total_mw": round(total * 1e3, 6),
+                    "power_macro_total_mw": round(m_tot * 1e3, 6),
                 }
             )
         hier_map = {

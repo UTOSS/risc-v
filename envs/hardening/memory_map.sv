@@ -17,13 +17,6 @@ module memory_map
   , mem_bus.memory i_bus
   );
 
-  reg [7:0] M0 [0:SIZE - 1];  // byte lane 0
-  reg [7:0] M1 [0:SIZE - 1];  // byte lane 1
-  reg [7:0] M2 [0:SIZE - 1];  // byte lane 2
-  reg [7:0] M3 [0:SIZE - 1];  // byte lane 3
-
-  reg [31:0] mem_rdata;
-
   localparam bit [31:0] GPIO_ADDRESS = 32'h10000000;
 
   localparam int ADDR_LSB   = 2;
@@ -43,30 +36,33 @@ module memory_map
                 , i_offset[`PROCESSOR_BITNESS - 1 : ADDR_LSB + ADDR_WIDTH]
                 , i_offset[ADDR_LSB - 1 : 0]};
 
-  assign d_bus.read_data = (d_bus.address == GPIO_ADDRESS) ? gpio_out : mem_rdata;
+  wire        is_gpio = (d_bus.address == GPIO_ADDRESS);
+  wire [31:0] mem_rdata;
+
+  // Unified dual-port (1rw1r) OpenRAM SRAM macro:
+  //   Port 0 (RW): data bus (active-low csb0/web0, 4-bit active-high byte write mask)
+  //   Port 1 (R):  instruction fetch bus (active-low csb1)
+  sram_1rw1r_32_128_8_freepdk45 u_sram
+    ( .clk0   ( clk                                       )
+    , .csb0   ( is_gpio                                   )
+    , .web0   ( reset || is_gpio || !(|d_bus.write_enable) )
+    , .wmask0 ( d_bus.write_enable                        )
+    , .addr0  ( mem_data_index                            )
+    , .din0   ( d_bus.write_data                          )
+    , .dout0  ( mem_rdata                                 )
+    , .clk1   ( clk                                       )
+    , .csb1   ( 1'b0                                      )
+    , .addr1  ( mem_instr_index                           )
+    , .dout1  ( i_bus.read_data                           )
+    );
+
+  assign d_bus.read_data = is_gpio ? gpio_out : mem_rdata;
 
   always @(posedge clk) begin
-    i_bus.read_data <=
-      { M3[mem_instr_index]
-      , M2[mem_instr_index]
-      , M1[mem_instr_index]
-      , M0[mem_instr_index]
-      };
-    mem_rdata <=
-      { M3[mem_data_index]
-      , M2[mem_data_index]
-      , M1[mem_data_index]
-      , M0[mem_data_index]
-      };
     if (reset) begin
       gpio_out <= '0;
-    end else if (d_bus.address == GPIO_ADDRESS) begin
+    end else if (is_gpio) begin
       if (|d_bus.write_enable) gpio_out <= d_bus.write_data;
-    end else begin
-      if (d_bus.write_enable[0]) M0[mem_data_index] <= d_bus.write_data[7:0];
-      if (d_bus.write_enable[1]) M1[mem_data_index] <= d_bus.write_data[15:8];
-      if (d_bus.write_enable[2]) M2[mem_data_index] <= d_bus.write_data[23:16];
-      if (d_bus.write_enable[3]) M3[mem_data_index] <= d_bus.write_data[31:24];
     end
   end
 

@@ -674,6 +674,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      - name: Verify hardening RTL against OpenRAM SRAM behavioral model
+        run: cd envs/hardening && make test_sram UTOSS_RISCV_CONFIG=${{ matrix.config }}
+
       - name: Harden (pre-PnR)
         id: harden_pre_pnr
         run: cd envs/hardening && make harden_pre_pnr UTOSS_RISCV_CONFIG=${{ matrix.config }}
